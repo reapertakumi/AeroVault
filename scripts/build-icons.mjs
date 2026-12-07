@@ -26,6 +26,8 @@ const LUCIDE = [
   'history', 'chart-pie', 'cpu', 'thermometer', 'memory-stick', 'activity', 'clock', 'files', 'eye',
   'zap', 'triangle-alert', 'circle-check', 'shield-alert', 'gauge', 'sliders-horizontal', 'file-search',
   'wifi', 'router', 'calendar', 'ruler', 'arrow-up', 'arrow-down',
+  'save', 'bold', 'italic', 'heading', 'list-ordered', 'list-checks', 'link', 'quote', 'square-code',
+  'columns-2', 'file-plus', 'sparkles', 'star-off', 'fingerprint', 'square-pen', 'strikethrough', 'minus', 'table',
   // folder icons the user can pick ("Color & icon…")
   'image', 'music', 'file-text', 'code', 'briefcase', 'heart', 'star', 'book-open', 'gamepad-2',
   'camera', 'graduation-cap', 'plane', 'wallet', 'lock', 'package', 'car', 'dumbbell',

@@ -29,6 +29,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/files"
 	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
+	"github.com/reapertakumi/aerovault/internal/update"
 	"github.com/reapertakumi/aerovault/internal/web"
 )
 
@@ -158,7 +159,9 @@ func main() {
 		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version,
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
+		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),
 	}
+	go srv.Updates.Run(ctx)
 	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
 	if err := srv.Serve(ctx); err != nil {
 		log.Fatal(err)

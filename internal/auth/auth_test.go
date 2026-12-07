@@ -3,6 +3,7 @@ package auth
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/reapertakumi/aerovault/internal/db"
 )
@@ -73,5 +74,22 @@ func TestLimiter(t *testing.T) {
 	l.Success("ip")
 	if ok, _ := l.Allowed("ip"); !ok {
 		t.Fatal("not unlocked after success")
+	}
+}
+
+func TestTOTPVectors(t *testing.T) {
+	// RFC 6238 appendix B (SHA-1), last 6 digits
+	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	for ts, want := range map[int64]string{59: "287082", 1111111109: "081804", 1234567890: "005924", 2000000000: "279037"} {
+		if got := TOTP(secret, time.Unix(ts, 0)); got != want {
+			t.Errorf("TOTP at %d = %s, want %s", ts, got, want)
+		}
+	}
+	now := time.Unix(1234567890, 0)
+	if matchTOTP(secret, "005 924", now) < 0 || matchTOTP(secret, TOTP(secret, now.Add(-30*time.Second)), now) < 0 {
+		t.Error("code with a space or one step old refused")
+	}
+	if matchTOTP(secret, TOTP(secret, now.Add(-90*time.Second)), now) >= 0 || matchTOTP(secret, "12345a", now) >= 0 {
+		t.Error("old or malformed code accepted")
 	}
 }

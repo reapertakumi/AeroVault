@@ -138,8 +138,11 @@ func (s *Server) styleChildren(userID int64, dir string, entries []files.Entry) 
 	vc := s.Versions.Counts(userID, dir)
 	for i := range entries {
 		e := &entries[i]
-		if v, ok := st[e.Name]; ok && e.IsDir {
-			e.Color, e.Icon = v.Color, v.Icon
+		if v, ok := st[e.Name]; ok {
+			if e.IsDir {
+				e.Color, e.Icon = v.Color, v.Icon
+			}
+			e.Starred = v.Starred
 		}
 		if !e.IsDir {
 			e.Versions = vc[e.Name]

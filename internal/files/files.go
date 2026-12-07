@@ -51,6 +51,7 @@ type Entry struct {
 	Color    string `json:"color,omitempty"`    // folders: chosen color
 	Icon     string `json:"icon,omitempty"`     // folders: chosen icon
 	Versions int    `json:"versions,omitempty"` // files: older versions kept
+	Starred  bool   `json:"starred,omitempty"`
 }
 
 func New(dataDir string) (*Service, error) {

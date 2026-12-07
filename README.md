@@ -2,10 +2,14 @@
 
 A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, Docker Compose.
 
+- **Home screen**: your starred files and folders, the newest photos and videos, and the files you added or changed most recently
 - Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select
 - **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
 - Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; 4 files at once, automatic retry, original file dates kept
+- **Text editor with Markdown**: edit notes, config files and code in the browser (*New → Markdown note*, or *Edit* on any text file). Markdown gets a toolbar, live preview side by side, checklists you can tick, tables and code blocks; `.md` files open rendered in the viewer. Saving keeps the old copy as a version and warns if the file changed somewhere else meanwhile
+- **2-step login** with any authenticator app (Google/Microsoft Authenticator, 2FAS, Aegis, 1Password, Bitwarden), 10 one-time recovery codes, and **app passwords** for WebDAV
+- **Update notice**: admins see when a newer image is out, with the list of changes and the command to update
 - WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
 - **Trash with Undo**: deleting (in the UI or over WebDAV) moves items to the trash (30 days by default, adjustable per user); the toast has an Undo button
 - **File versions** like Syncthing: when a file is overwritten (web, WebDAV, apps that save by rename) the old copy is kept. Modes: off, trash can, simple (keep N) and staggered. Open **Versions…** on a file to preview, download or restore one
@@ -63,6 +67,8 @@ docker compose pull && docker compose up -d
 | `AV_TLS_HOSTS` | | Extra names and IPs for the self-signed certificate, comma-separated (e.g. `raspberrypi.local,192.168.1.50`) |
 | `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
 | `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
+| `AV_UPDATE_CHECK` | `true` | Ask GitHub twice a day whether a newer image is out (only the public API is contacted, nothing about your server is sent) |
+| `AV_UPDATE_REPO` | `reapertakumi/aerovault` | Repository the images are built from, if you build your own |
 
 Never forward ports 8080/9999 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
 
@@ -100,9 +106,25 @@ Cloudflare limits each request to 100 MB. The web app uploads in 16 MB pieces, s
 
 **Test it.** Admin → *Access from outside* → **Run check**. Do it on your phone with Wi-Fi off, through your Tailscale or Cloudflare address. It shows how you are connected, whether the connection is encrypted with a trusted certificate, whether AeroVault sees your real address (so wrong-password lockouts hit only you), whether the sign-in cookie is secure, and warns if you reached it through a forwarded router port or Tailscale Funnel. It also measures response time, download and upload speed from where you are.
 
+## 2-step login
+
+Settings → **2-step login** → *Turn on*. Scan the QR code with an authenticator app, type the 6-digit code and your password. You get 10 recovery codes: save them (Copy or *Save as file*). Each one lets you in once if you lose your phone. Turning it on signs you out on every other device.
+
+From then on WebDAV no longer takes your account password (it can't ask for a code), only **app passwords**: Settings → *App passwords* → *Create app password*, one per app or computer, so you can take one back without changing your password. They work with 2-step login off too.
+
+Lost your phone *and* the recovery codes? An admin can turn it off for you: Admin → Users → fingerprint button.
+
+## Updates
+
+Admins see a notice on the Home screen and in Admin → *Updates* when a newer AeroVault is out, with what changed. To update, on the Pi in the AeroVault folder:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
 ## WebDAV
 
-URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your normal username and password. Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
+URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your username and your password or an app password (only app passwords once 2-step login is on). Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
 
 - **rclone:** `rclone config` → type `webdav`, vendor `other`, url as above
 - **macOS Finder:** Go → Connect to Server → the URL

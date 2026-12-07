@@ -15,12 +15,13 @@
   <aside id="sidebar">
     <div class="brand"><span>Aero<b>Vault</b></span></div>
     <nav id="nav">
+      <a href="#/home" data-view="home"><svg class="ic"><use href="/assets/icons.svg#i-house"/></svg>Home</a>
       <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>My files</a>
       <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos &amp; videos</a>
       <a href="#/connect" data-view="connect"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>WebDAV</a>
       <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
       <a href="#/storage" data-view="storage"><svg class="ic"><use href="/assets/icons.svg#i-chart-pie"/></svg>Storage</a>
-      <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin</a>
+      <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin<span class="count new hidden" id="admin-badge">new</span></a>
     </nav>
     <div class="side-foot">
       <a class="storage" href="#/storage" title="Storage details">
@@ -48,12 +49,32 @@
         <button type="button" class="sf-open" id="sf-open" title="Search with filters"><svg class="ic"><use href="/assets/icons.svg#i-sliders-horizontal"/></svg></button>
       </label>
       <div class="spacer"></div>
-      <button class="btn" id="btn-mkdir" title="New folder"><svg class="ic"><use href="/assets/icons.svg#i-folder-plus"/></svg><span class="hide-sm">New folder</span></button>
+      <button class="btn" id="btn-mkdir" title="New folder, text file or note"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg><span class="hide-sm">New</span></button>
       <button class="btn primary" id="btn-upload" title="Upload"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg><span class="hide-sm">Upload</span></button>
       <input type="file" id="file-input" multiple class="hidden">
     </header>
 
     <main id="content">
+      <!-- Home -->
+      <section id="view-home" class="view hidden">
+        <div class="headrow"><div><div class="crumbs muted" id="home-date"></div><h1 id="home-hello">Home</h1></div></div>
+        <div id="home-alerts"></div>
+        <div class="home-sec">
+          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-star"/></svg>Starred</h2></div>
+          <div class="grid" id="home-starred"></div>
+          <p class="muted small hidden" id="home-starred-empty">Star the files and folders you use most (⋮ → Star) and they show up here.</p>
+        </div>
+        <div class="home-sec" id="home-media-sec">
+          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Recently added photos &amp; videos</h2><div class="spacer"></div><a class="link" href="#/photos">See all</a></div>
+          <div class="strip" id="home-media"></div>
+        </div>
+        <div class="home-sec">
+          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-clock"/></svg>Recent files</h2></div>
+          <div class="list search" id="home-recent"></div>
+          <p class="muted small hidden" id="home-recent-empty">Files you add or change show up here.</p>
+        </div>
+      </section>
+
       <!-- Files -->
       <section id="view-files" class="view">
         <div class="headrow">
@@ -141,7 +162,8 @@
           <div class="grow">
             <div class="muted small">Server address</div>
             <div class="copyrow"><code id="dav-url"></code><button class="btn" id="dav-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy</button></div>
-            <div class="muted small">Sign in with your AeroVault username <b id="dav-user"></b> and password. Each user only sees their own files.</div>
+            <div class="muted small">Sign in with your AeroVault username <b id="dav-user"></b> and your password or an <a href="#" id="dav-apppw">app password</a>. Each user only sees their own files.</div>
+            <div class="note hidden" id="dav-2fa-note">2-step login is on, so WebDAV only takes <a href="#" id="dav-apppw2">app passwords</a>: make one for each app or computer.</div>
           </div>
         </div>
         <div class="card dav-https hidden" id="dav-https">
@@ -265,6 +287,14 @@
           <div class="hl-grid" id="hl-grid"></div>
           <div class="hl-foot muted small" id="hl-foot"></div>
         </div>
+        <div class="card" id="upd-card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-sparkles"/></svg>Updates</h3>
+            <div class="spacer"></div>
+            <button class="btn" id="upd-check"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Check now</span></button>
+          </div>
+          <div id="upd-body"></div>
+        </div>
         <div class="card" id="remote">
           <div class="card-head">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-globe"/></svg>Access from outside</h3>
@@ -369,6 +399,8 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
     <div class="spacer"></div>
     <a class="icon-btn" id="v-open" title="Open original in new tab" target="_blank" rel="noopener"><svg class="ic"><use href="/assets/icons.svg#i-external-link"/></svg></a>
     <a class="icon-btn" id="v-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></a>
+    <button class="icon-btn" id="v-star" title="Star"><svg class="ic"><use href="/assets/icons.svg#i-star"/></svg></button>
+    <button class="icon-btn hidden" id="v-edit" title="Edit"><svg class="ic"><use href="/assets/icons.svg#i-square-pen"/></svg></button>
     <button class="icon-btn" id="v-versions" title="Versions"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg></button>
     <button class="icon-btn" id="v-rename" title="Rename"><svg class="ic"><use href="/assets/icons.svg#i-pencil"/></svg></button>
     <button class="icon-btn danger" id="v-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
@@ -377,6 +409,41 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   <div class="v-stage" id="v-stage"></div>
   <button class="v-nav prev" id="v-prev" title="Previous (←)"><svg class="ic"><use href="/assets/icons.svg#i-chevron-left"/></svg></button>
   <button class="v-nav next" id="v-next" title="Next (→)"><svg class="ic"><use href="/assets/icons.svg#i-chevron-right"/></svg></button>
+</div>
+
+<!-- Text editor -->
+<div id="editor" class="hidden">
+  <div class="ed-top">
+    <button class="icon-btn" id="ed-close" title="Close (Esc)"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
+    <div class="ed-title"><div id="ed-name"></div><div class="muted small" id="ed-status"></div></div>
+    <div class="spacer"></div>
+    <div class="seg toggle" id="ed-mode">
+      <button type="button" data-m="edit" title="Write"><svg class="ic"><use href="/assets/icons.svg#i-pencil"/></svg><span class="hide-sm">Write</span></button>
+      <button type="button" data-m="split" class="hide-sm" title="Side by side"><svg class="ic"><use href="/assets/icons.svg#i-columns-2"/></svg></button>
+      <button type="button" data-m="preview" title="Preview"><svg class="ic"><use href="/assets/icons.svg#i-eye"/></svg><span class="hide-sm">Preview</span></button>
+    </div>
+    <button class="btn primary" id="ed-save" title="Save (Ctrl+S)"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg><span class="hide-sm">Save</span></button>
+  </div>
+  <div class="ed-tools" id="ed-tools">
+    <button type="button" data-a="heading" title="Heading"><svg class="ic"><use href="/assets/icons.svg#i-heading"/></svg></button>
+    <button type="button" data-a="bold" title="Bold (Ctrl+B)"><svg class="ic"><use href="/assets/icons.svg#i-bold"/></svg></button>
+    <button type="button" data-a="italic" title="Italic (Ctrl+I)"><svg class="ic"><use href="/assets/icons.svg#i-italic"/></svg></button>
+    <button type="button" data-a="strike" title="Strikethrough"><svg class="ic"><use href="/assets/icons.svg#i-strikethrough"/></svg></button>
+    <span class="divider"></span>
+    <button type="button" data-a="ul" title="Bulleted list"><svg class="ic"><use href="/assets/icons.svg#i-list"/></svg></button>
+    <button type="button" data-a="ol" title="Numbered list"><svg class="ic"><use href="/assets/icons.svg#i-list-ordered"/></svg></button>
+    <button type="button" data-a="task" title="Checklist"><svg class="ic"><use href="/assets/icons.svg#i-list-checks"/></svg></button>
+    <button type="button" data-a="quote" title="Quote"><svg class="ic"><use href="/assets/icons.svg#i-quote"/></svg></button>
+    <span class="divider"></span>
+    <button type="button" data-a="link" title="Link (Ctrl+K)"><svg class="ic"><use href="/assets/icons.svg#i-link"/></svg></button>
+    <button type="button" data-a="code" title="Code"><svg class="ic"><use href="/assets/icons.svg#i-square-code"/></svg></button>
+    <button type="button" data-a="table" title="Table"><svg class="ic"><use href="/assets/icons.svg#i-table"/></svg></button>
+    <button type="button" data-a="hr" title="Divider"><svg class="ic"><use href="/assets/icons.svg#i-minus"/></svg></button>
+  </div>
+  <div class="ed-body" id="ed-body">
+    <textarea id="ed-text" spellcheck="false" autocapitalize="off" aria-label="Text"></textarea>
+    <div class="ed-preview md" id="ed-preview"></div>
+  </div>
 </div>
 
 <!-- Context menu -->
@@ -428,8 +495,55 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
       <label class="field"><span>Clean out after (days)</span><input id="set-tdays" type="number" min="0" max="3650" inputmode="numeric"></label>
     </div>
     <p class="muted small">0 keeps deleted items until you empty the trash yourself.</p>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>2-step login</span>
+    <p class="muted small" id="sec-2fa-text"></p>
+    <div class="btnrow">
+      <button type="button" class="btn small" id="sec-2fa"></button>
+      <button type="button" class="btn small hidden" id="sec-recovery"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>New recovery codes</button>
+    </div>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>App passwords</span>
+    <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
+    <div id="sec-apps"></div>
+    <div class="btnrow"><button type="button" class="btn small" id="sec-app-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Create app password</button></div>
     <div class="btns">
       <button type="button" class="btn" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button>
+      <div class="spacer"></div>
+      <button value="ok" class="btn primary">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="twofa">
+  <form method="dialog" id="twofa-form">
+    <h3>Turn on 2-step login</h3>
+    <ol class="steps">
+      <li>Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator, 2FAS, Aegis, or the one in 1Password or Bitwarden.</li>
+      <li>Scan this code with it<span class="mobile-only">, or <a id="tf-link" href="#">open it in the app</a></span>:
+        <div class="tf-qr"><img id="tf-qr" alt="QR code for your authenticator app"></div>
+        <details class="tf-key"><summary class="muted small">Can't scan it? Type this key instead</summary><div class="copyrow"><code id="tf-secret"></code><button type="button" class="btn small" id="tf-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy</button></div></details>
+      </li>
+      <li>Enter the 6-digit code the app shows, and your password.</li>
+    </ol>
+    <div class="fields2">
+      <label class="field"><span>Code</span><input id="tf-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required></label>
+      <label class="field"><span>Your password</span><input id="tf-pass" type="password" autocomplete="current-password" required></label>
+    </div>
+    <p class="error" id="tf-error"></p>
+    <div class="btns">
+      <button value="cancel" class="btn" formnovalidate>Cancel</button>
+      <button value="ok" class="btn primary" id="tf-ok">Turn on</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="secret">
+  <form method="dialog">
+    <h3 id="sc-title"></h3>
+    <p class="muted" id="sc-text"></p>
+    <pre class="secret" id="sc-value"></pre>
+    <div class="btns">
+      <button type="button" class="btn" id="sc-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy</button>
+      <button type="button" class="btn" id="sc-save"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Save as file</button>
       <div class="spacer"></div>
       <button value="ok" class="btn primary">Done</button>
     </div>
@@ -479,6 +593,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   </form>
 </dialog>
 
+<script src="/assets/md.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Package db opens the SQLite database and applies migrations.
 // SQLite holds metadata only (users, sessions, backup log, trash index, folder
-// colors, file versions); file contents live on disk.
+// colors, stars, file versions, 2-step login); file contents live on disk.
 package db
 
 import (
@@ -78,6 +78,24 @@ var migrations = []string{
 	CREATE INDEX versions_path ON versions(user_id, path, created_at);`,
 	// v4: result of the restore check run on each backup
 	`ALTER TABLE backups ADD COLUMN check_json TEXT;`,
+	// v5: 2-step login, app passwords for WebDAV, starred files and folders
+	`ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT '';
+	ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+	CREATE TABLE recovery_codes(
+		user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		code_hash TEXT NOT NULL,
+		PRIMARY KEY(user_id, code_hash)
+	);
+	CREATE TABLE app_passwords(
+		id         INTEGER PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		hash       TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL,
+		last_used  INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX app_passwords_user ON app_passwords(user_id);
+	ALTER TABLE folder_style ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

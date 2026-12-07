@@ -14,10 +14,17 @@
   <form class="login-card" id="form" autocomplete="on">
     <h1 class="logo">Aero<span>Vault</span></h1>
     <p class="muted" id="subtitle">Sign in to your cloud</p>
-    <label for="username">Username</label>
-    <input id="username" name="username" autocomplete="username" required autofocus>
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <div id="pw-wrap">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <div id="code-wrap" class="hidden">
+      <label for="code" id="code-label">Code from your authenticator app</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456">
+      <button type="button" class="link" id="use-recovery">Lost your phone? Use a recovery code</button>
+    </div>
     <div id="confirm-wrap" class="hidden">
       <label for="confirm">Confirm password</label>
       <input id="confirm" type="password" autocomplete="new-password">

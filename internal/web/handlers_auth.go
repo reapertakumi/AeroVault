@@ -70,22 +70,65 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "login failed")
 		return
 	}
+	if u.TwoFactor {
+		// the password was right; the throttle is reset only once the code is too
+		writeJSON(w, http.StatusOK, map[string]any{"twoFactor": true, "ticket": s.Store.StartSecondStep(u.ID)})
+		return
+	}
+	s.Limiter.Success(ip)
+	s.startSession(w, r, u)
+}
+
+// handleLogin2FA is the second step: the code from the authenticator app or
+// a recovery code, with the ticket from handleLogin.
+func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
+	ip := s.clientIP(r)
+	if ok, wait := s.Limiter.Allowed(ip); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		jsonErr(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts, try again in %s", wait.Round(time.Second)))
+		return
+	}
+	var req struct {
+		Ticket string `json:"ticket"`
+		Code   string `json:"code"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	u, err := s.Store.FinishSecondStep(req.Ticket, req.Code)
+	if err != nil {
+		if errors.Is(err, auth.ErrTicketExpired) {
+			jsonErr(w, http.StatusGone, err.Error())
+			return
+		}
+		s.Limiter.Fail(ip)
+		jsonErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
 	s.Limiter.Success(ip)
 	s.startSession(w, r, u)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	if s.setSession(w, r, u) {
+		writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	}
+}
+
+// setSession signs this browser in (sets the cookie). On failure it has
+// written the error.
+func (s *Server) setSession(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
 	tok, err := s.Store.CreateSession(u.ID)
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, "could not create session")
-		return
+		return false
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: tok, Path: "/",
 		MaxAge: int(auth.SessionTTL.Seconds()), HttpOnly: true,
 		Secure: s.secure(r), SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	return true
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

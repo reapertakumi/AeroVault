@@ -112,6 +112,7 @@ type found struct {
 	Size  int64  `json:"size"`
 	MTime int64  `json:"mtime"`
 	Kind  string `json:"kind,omitempty"`
+	added int64  // see addedTime
 }
 
 // walkUser visits every entry in the user's tree, skipping dot-files (macOS
@@ -148,6 +149,7 @@ func (s *Server) walkUser(w http.ResponseWriter, r *http.Request, visit func(fou
 		if !d.IsDir() {
 			f.Size = info.Size()
 			f.Kind = thumbs.Kind(d.Name())
+			f.added = addedTime(info)
 		}
 		if !visit(f) {
 			return stop

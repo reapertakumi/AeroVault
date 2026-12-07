@@ -85,7 +85,14 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Content-Disposition", contentDisposition(kind, fi.Name()))
 	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("X-AV-Version", fileVersion(fi))     // the editor sends it back on save
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range + resume + ETag-ish via Last-Modified
+}
+
+// fileVersion tells two states of a file apart: its modification time to the
+// nanosecond (as far as the disk keeps it) and its size.
+func fileVersion(fi os.FileInfo) string {
+	return strconv.FormatInt(fi.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(fi.Size(), 36)
 }
 
 // handlePut streams a whole file in a single request (good for small files).
@@ -96,6 +103,16 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rel := r.URL.Query().Get("path")
+	// The editor sends the version of the copy it opened: refuse to save over
+	// a file that changed since (saved on another device, or over WebDAV).
+	if v := r.URL.Query().Get("ifVersion"); v != "" {
+		if abs, err := files.Resolve(root, rel); err == nil {
+			if fi, err := os.Stat(abs); err == nil && fileVersion(fi) != v {
+				writeJSON(w, http.StatusPreconditionFailed, map[string]any{"error": "this file was changed somewhere else since you opened it", "mtime": fi.ModTime().Unix()})
+				return
+			}
+		}
+	}
 	if r.URL.Query().Get("overwrite") != "1" {
 		if abs, err := files.Resolve(root, rel); err == nil {
 			if _, err := os.Stat(abs); err == nil {
@@ -113,10 +130,15 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	out := map[string]any{"bytes": n}
 	if abs, err := files.Resolve(root, rel); err == nil {
 		setMTime(r, abs)
+		if fi, err := os.Stat(abs); err == nil {
+			out["mtime"] = fi.ModTime().Unix()
+			out["version"] = fileVersion(fi)
+		}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"bytes": n})
+	writeJSON(w, http.StatusCreated, out)
 }
 
 type pathReq struct {

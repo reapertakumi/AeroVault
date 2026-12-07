@@ -28,6 +28,7 @@ type User struct {
 	IsAdmin    bool   `json:"isAdmin"`
 	QuotaBytes int64  `json:"quotaBytes"`
 	CreatedAt  int64  `json:"createdAt"`
+	TwoFactor  bool   `json:"twoFactor"`
 }
 
 type Store struct {
@@ -38,6 +39,9 @@ type Store struct {
 
 	basicMu    sync.Mutex
 	basicCache map[[32]byte]basicEntry
+
+	pendingMu sync.Mutex
+	pending   map[string]*pendingLogin // second step of a 2-step login, by ticket
 }
 
 type basicEntry struct {
@@ -46,7 +50,7 @@ type basicEntry struct {
 }
 
 func NewStore(db *sql.DB) *Store {
-	return &Store{db: db, basicCache: map[[32]byte]basicEntry{}}
+	return &Store{db: db, basicCache: map[[32]byte]basicEntry{}, pending: map[string]*pendingLogin{}}
 }
 
 func ValidateUsername(u string) error {
@@ -87,11 +91,11 @@ func (s *Store) CreateUser(username, password string, admin bool, quota int64) (
 	return &User{ID: id, Username: username, IsAdmin: admin, QuotaBytes: quota, CreatedAt: now}, nil
 }
 
-const userCols = `id,username,is_admin,quota_bytes,created_at`
+const userCols = `id,username,is_admin,quota_bytes,created_at,totp_secret<>''`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	u := &User{}
-	if err := row.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.QuotaBytes, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.QuotaBytes, &u.CreatedAt, &u.TwoFactor); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -177,8 +181,9 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 	return s.GetUser(id)
 }
 
-// AuthenticateBasic is Authenticate with a 5-minute in-memory cache, used by
-// WebDAV clients that send credentials on every request.
+// AuthenticateBasic checks the credentials WebDAV clients send on every
+// request, with a 5-minute in-memory cache. It takes an app password, or the
+// account password while 2-step login is off.
 func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
 	key := sha256.Sum256([]byte(strings.ToLower(username) + "\x00" + password))
 	s.basicMu.Lock()
@@ -189,7 +194,7 @@ func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
 			return u, nil
 		}
 	}
-	u, err := s.Authenticate(username, password)
+	u, err := s.authenticateApp(username, password)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +204,20 @@ func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
 	}
 	s.basicCache[key] = basicEntry{userID: u.ID, expires: time.Now().Add(5 * time.Minute)}
 	s.basicMu.Unlock()
+	return u, nil
+}
+
+func (s *Store) authenticateApp(username, password string) (*User, error) {
+	if u, err := s.appPasswordUser(username, password); err == nil {
+		return u, nil
+	}
+	u, err := s.Authenticate(username, password)
+	if err != nil {
+		return nil, err
+	}
+	if u.TwoFactor {
+		return nil, ErrInvalidLogin // a stolen password alone must not open the files
+	}
 	return u, nil
 }
 
@@ -226,11 +245,17 @@ func (s *Store) CreateSession(userID int64) (string, error) {
 	return tok, err
 }
 
+// DeleteSessions signs a user out everywhere.
+func (s *Store) DeleteSessions(userID int64) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID)
+	return err
+}
+
 func (s *Store) SessionUser(tok string) (*User, error) {
 	if tok == "" {
 		return nil, ErrNotFound
 	}
-	return scanUser(s.db.QueryRow(`SELECT u.id,u.username,u.is_admin,u.quota_bytes,u.created_at
+	return scanUser(s.db.QueryRow(`SELECT u.id,u.username,u.is_admin,u.quota_bytes,u.created_at,u.totp_secret<>''
 		FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`,
 		hashToken(tok), time.Now().Unix()))
 }

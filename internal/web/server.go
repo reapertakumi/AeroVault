@@ -21,6 +21,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/files"
 	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
+	"github.com/reapertakumi/aerovault/internal/update"
 )
 
 //go:embed static
@@ -42,6 +43,7 @@ type Server struct {
 	Versions *files.Versions
 	Dups     *files.Duplicates
 	Health   *health.Monitor
+	Updates  *update.Checker
 	Version  string
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
@@ -66,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/tls/cert", s.handleCert)
 
@@ -74,6 +77,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/me", a(s.handleMe))
 	mux.Handle("POST /api/me/password", a(s.handleChangePassword))
 	mux.Handle("PUT /api/me/prefs", a(s.handlePrefs))
+	mux.Handle("GET /api/me/security", a(s.handleSecurity))
+	mux.Handle("POST /api/me/2fa/setup", a(s.handle2FASetup))
+	mux.Handle("POST /api/me/2fa/enable", a(s.handle2FAEnable))
+	mux.Handle("POST /api/me/2fa/disable", a(s.handle2FADisable))
+	mux.Handle("POST /api/me/2fa/recovery", a(s.handleRecoveryCodes))
+	mux.Handle("POST /api/me/app-passwords", a(s.handleAppPasswordCreate))
+	mux.Handle("DELETE /api/me/app-passwords/{id}", a(s.handleAppPasswordDelete))
+	mux.Handle("GET /api/home", a(s.handleHome))
+	mux.Handle("POST /api/star", a(s.handleStar))
 	mux.Handle("POST /api/folders/style", a(s.handleFolderStyle))
 	mux.Handle("GET /api/me/retention", a(s.handleRetention))
 	mux.Handle("PUT /api/me/retention", a(s.handleSetRetention))
@@ -112,6 +124,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/users/{id}", ad(s.handleUpdateUser))
 	mux.Handle("POST /api/admin/users/{id}/password", ad(s.handleResetPassword))
 	mux.Handle("DELETE /api/admin/users/{id}", ad(s.handleDeleteUser))
+	mux.Handle("POST /api/admin/users/{id}/2fa-off", ad(s.handleAdminReset2FA))
+	mux.Handle("GET /api/admin/update", ad(s.handleUpdate))
+	mux.Handle("POST /api/admin/update", ad(s.handleUpdateCheck))
 	mux.Handle("GET /api/admin/health", ad(s.handleHealth))
 	mux.Handle("GET /api/admin/backups", ad(s.handleBackups))
 	mux.Handle("POST /api/admin/backups", ad(s.handleBackupNow))

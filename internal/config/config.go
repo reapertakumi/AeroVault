@@ -26,6 +26,9 @@ type Config struct {
 	TLSKey          string   // its key (PEM)
 	TLSHosts        []string // extra names/IPs for the self-signed certificate
 	HTTPSRedirect   bool     // send plain-HTTP visitors to HTTPS
+
+	UpdateCheck bool   // ask GitHub twice a day whether a newer image is out
+	UpdateRepo  string // owner/name of the repository images are built from
 }
 
 func Load() (Config, error) {
@@ -44,6 +47,9 @@ func Load() (Config, error) {
 		TLSCert:         env("AV_TLS_CERT", ""),
 		TLSKey:          env("AV_TLS_KEY", ""),
 		HTTPSRedirect:   envBool("AV_HTTPS_REDIRECT", false),
+
+		UpdateCheck: envBool("AV_UPDATE_CHECK", true),
+		UpdateRepo:  env("AV_UPDATE_REPO", "reapertakumi/aerovault"),
 	}
 	for _, h := range strings.Split(env("AV_TLS_HOSTS", ""), ",") {
 		if h = strings.TrimSpace(h); h != "" {
