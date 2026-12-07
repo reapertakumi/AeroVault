@@ -73,7 +73,7 @@ func (s *Server) handleTrashList(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "days": files.TrashDays})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "days": s.Versions.Retention(userFrom(r).ID).TrashDays})
 }
 
 type idsReq struct {
@@ -135,14 +135,14 @@ func trashErr(w http.ResponseWriter, err error) {
 // styleChildren adds folder colors/icons to a listing of dir.
 func (s *Server) styleChildren(userID int64, dir string, entries []files.Entry) {
 	st := s.Styles.Children(userID, dir)
-	if len(st) == 0 {
-		return
-	}
+	vc := s.Versions.Counts(userID, dir)
 	for i := range entries {
-		if e := &entries[i]; e.IsDir {
-			if v, ok := st[e.Name]; ok {
-				e.Color, e.Icon = v.Color, v.Icon
-			}
+		e := &entries[i]
+		if v, ok := st[e.Name]; ok && e.IsDir {
+			e.Color, e.Icon = v.Color, v.Icon
+		}
+		if !e.IsDir {
+			e.Versions = vc[e.Name]
 		}
 	}
 }
@@ -153,5 +153,6 @@ func (s *Server) moveStyles(userID int64, from, to string) {
 	t, err2 := files.CleanRel(to)
 	if err1 == nil && err2 == nil && path.Clean(f) != "/" {
 		s.Styles.Move(userID, f, t)
+		s.Versions.Move(userID, f, t)
 	}
 }

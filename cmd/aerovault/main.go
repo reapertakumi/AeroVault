@@ -27,6 +27,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/web"
 )
@@ -139,11 +140,13 @@ func main() {
 	}
 	styles := files.NewStyles(database)
 	trash := files.NewTrash(database, fsvc, styles)
-	go func() { // empty old trash: at start, then hourly
+	versions := files.NewVersions(database, fsvc)
+	go func() { // age out trash and old versions: at start, then hourly
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
-			trash.Purge(time.Now().AddDate(0, 0, -files.TrashDays))
+			trash.Purge(time.Now())
+			versions.CleanAll(time.Now())
 			select {
 			case <-ctx.Done():
 				return
@@ -152,7 +155,8 @@ func main() {
 		}
 	}()
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles,
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version,
+		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 	}
 	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)

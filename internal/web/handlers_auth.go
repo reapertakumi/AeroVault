@@ -249,6 +249,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Thumbs.DeleteUser(id)
 	s.Trash.DeleteUser(id)
+	s.Versions.DeleteUser(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

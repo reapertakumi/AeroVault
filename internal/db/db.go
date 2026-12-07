@@ -1,6 +1,6 @@
 // Package db opens the SQLite database and applies migrations.
 // SQLite holds metadata only (users, sessions, backup log, trash index, folder
-// colors); file contents live on disk.
+// colors, file versions); file contents live on disk.
 package db
 
 import (
@@ -59,6 +59,23 @@ var migrations = []string{
 		icon    TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY(user_id, path)
 	);`,
+	// v3: file versions and per-user retention (versioning modes after Syncthing)
+	`CREATE TABLE retention(
+		user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		mode       TEXT NOT NULL,
+		keep       INTEGER NOT NULL,
+		days       INTEGER NOT NULL,
+		trash_days INTEGER NOT NULL
+	);
+	CREATE TABLE versions(
+		id         TEXT PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		path       TEXT NOT NULL,
+		size       INTEGER NOT NULL,
+		mtime      INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX versions_path ON versions(user_id, path, created_at);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

@@ -20,6 +20,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 )
 
@@ -56,6 +57,7 @@ func newHarness(t *testing.T) *harness {
 		Cfg:   config.Config{DataDir: dir, MaxChunk: 8 << 20},
 		Store: store, Files: fsvc, Uploads: files.NewUploads(fsvc), Thumbs: tsvc, Limiter: auth.NewLimiter(),
 		Trash: files.NewTrash(database, fsvc, styles), Styles: styles,
+		Versions: files.NewVersions(database, fsvc), Dups: files.NewDuplicates(), Health: health.New("Files", dir),
 		Backups: &backup.Manager{DB: database, FilesDir: fsvc.FilesDir(), BackupDir: filepath.Join(dir, "b"), Keep: 1},
 	}
 	ts := httptest.NewServer(s.Handler())

@@ -7,7 +7,10 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
 - Chunked parallel uploads with retry; uploads keep the file's original date
 - WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
-- **Trash with Undo**: deleting (in the UI or over WebDAV) moves items to the trash for 30 days; the toast has an Undo button
+- **Trash with Undo**: deleting (in the UI or over WebDAV) moves items to the trash (30 days by default, adjustable per user); the toast has an Undo button
+- **File versions** like Syncthing: when a file is overwritten (web, WebDAV, apps that save by rename) the old copy is kept. Modes: off, trash can, simple (keep N) and staggered. Open **Versions…** on a file to preview, download or restore one
+- **Storage page**: what is using your space by type (photos, videos, music, documents, archives), versions, trash, the largest files, disk space, and a duplicate finder
+- **Server health** (admin): CPU, Pi temperature and throttling/under-voltage, memory against the container limit, disks, uptime and backup status, with plain-language warnings
 - **HTTPS out of the box** next to HTTP, with a self-signed certificate you can download and trust once (so Windows WebDAV works without registry changes), or your own certificate
 - **Settings**: dark, light or system theme and an accent colour, saved to your account
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
@@ -86,7 +89,26 @@ AeroVault serves HTTPS on port 8443 next to HTTP on 8080. On first start it make
 
 ## Trash
 
-Deleted files and folders go to `./data/trash/` and are listed under **Trash**, where you can restore them (if the name is taken again, they come back as `name (restored)`) or delete them for good. Items older than 30 days are removed automatically. The trash counts towards the user's quota and is not part of backups.
+Deleted files and folders go to `./data/trash/` and are listed under **Trash**, where you can restore them (if the name is taken again, they come back as `name (restored)`) or delete them for good. Items older than 30 days are removed automatically; each user can change this in **Settings → Trash** (0 = keep until you empty it). The trash counts towards the user's quota and is not part of backups.
+
+## File versions
+
+When a file is replaced, AeroVault keeps the old copy in `./data/versions/` (a hard link, so it costs no extra time or I/O). This covers uploads in the web UI, WebDAV PUT, and apps such as Word or LibreOffice that save to a temporary file and rename it over the original. Each user picks a mode in **Settings → File versions**, modelled on Syncthing:
+
+| Mode | What is kept |
+|---|---|
+| Off | No new versions (existing ones stay until you delete them) |
+| Trash can | The most recently replaced copy of each file, for N days (0 = forever) |
+| Simple (default) | The last N copies of each file (default 5), each for up to N days |
+| Staggered | One copy per 30 s for the first hour, one per hour for the first day, one per day for 30 days, then one per week up to the maximum age (default 365 days) |
+
+Restoring a version keeps the current file as a new version, so it can be undone. Versions follow a file when it is moved or renamed, count towards the user's quota, are shown on the Storage page (with a Delete all button) and are not part of backups. Empty files and temporary files (`~$*`, `._*`, `*.tmp`, `.DS_Store`) are not versioned.
+
+## Storage and server health
+
+**Storage** shows a breakdown of your files by type, versions and trash, your 10 largest files and how full the disk is. **Find duplicates** compares files of the same size by content (SHA-256) and lets you move extra copies to the trash.
+
+**Admin → Server health** reads `/proc`, `/sys` and the container's cgroup, so it needs no extra tools or privileges. It refreshes every 5 seconds while open and warns about full disks, temperatures of 70 °C and above, current or past throttling and under-voltage (use the official 27 W supply), memory close to the container limit, and failed or missing backups.
 
 ## Thumbnails
 

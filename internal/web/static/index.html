@@ -19,14 +19,15 @@
       <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos &amp; videos</a>
       <a href="#/connect" data-view="connect"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>WebDAV</a>
       <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
+      <a href="#/storage" data-view="storage"><svg class="ic"><use href="/assets/icons.svg#i-chart-pie"/></svg>Storage</a>
       <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin</a>
     </nav>
     <div class="side-foot">
-      <div class="storage">
+      <a class="storage" href="#/storage" title="Storage details">
         <div class="storage-row"><svg class="ic"><use href="/assets/icons.svg#i-cloud"/></svg><span>Storage</span></div>
         <div class="meter"><i id="usage-bar"></i></div>
         <div class="muted small" id="usage"></div>
-      </div>
+      </a>
       <div class="me">
         <div class="avatar" id="avatar"></div>
         <div class="me-name"><div id="whoami"></div><div class="muted small" id="role"></div></div>
@@ -185,9 +186,62 @@
         </div>
       </section>
 
+      <!-- Storage -->
+      <section id="view-storage" class="view hidden">
+        <div class="headrow"><div><div class="crumbs muted">What is using your space</div><h1>Storage</h1></div></div>
+        <div class="card st-hero">
+          <div class="st-total"><b id="st-used"></b><span class="muted" id="st-of"></span></div>
+          <div class="st-bar" id="st-bar"></div>
+          <div class="st-legend" id="st-legend"></div>
+        </div>
+        <div class="st-cards">
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</h3>
+            <div class="st-num" id="st-ver"></div>
+            <p class="muted small" id="st-ver-policy"></p>
+            <div class="btnrow"><button class="btn small" id="st-ver-settings"><svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg>Settings</button><button class="btn small danger" id="st-ver-clear"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete all</button></div>
+          </div>
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</h3>
+            <div class="st-num" id="st-trash"></div>
+            <p class="muted small" id="st-trash-policy"></p>
+            <div class="btnrow"><a class="btn small" href="#/trash"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg>Open trash</a></div>
+          </div>
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Disk</h3>
+            <div class="st-num" id="st-disk"></div>
+            <div class="meter"><i id="st-disk-bar"></i></div>
+            <p class="muted small" id="st-disk-note"></p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-files"/></svg>Largest files</h3></div>
+          <div class="list search" id="st-largest"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Duplicates</h3>
+            <div class="spacer"></div>
+            <button class="btn small" id="st-dups"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><span>Find duplicates</span></button>
+          </div>
+          <p class="muted small" id="st-dups-note">Finds files with exactly the same content anywhere in your files. Only files of the same size are read, so it is quick even on a Pi.</p>
+          <div id="st-dups-list"></div>
+        </div>
+      </section>
+
       <!-- Admin -->
       <section id="view-admin" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted">Administration</div><h1>Users &amp; backups</h1></div></div>
+        <div class="headrow"><div><div class="crumbs muted">Administration</div><h1>Server &amp; users</h1></div></div>
+        <div class="card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Server health</h3>
+            <div class="spacer"></div>
+            <span class="muted small" id="hl-model"></span>
+          </div>
+          <div id="hl-warn"></div>
+          <div class="hl-grid" id="hl-grid"></div>
+          <div class="hl-foot muted small" id="hl-foot"></div>
+        </div>
         <div class="card">
           <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Users</h3></div>
           <table class="tbl">
@@ -258,6 +312,7 @@
     <div class="spacer"></div>
     <a class="icon-btn" id="v-open" title="Open original in new tab" target="_blank" rel="noopener"><svg class="ic"><use href="/assets/icons.svg#i-external-link"/></svg></a>
     <a class="icon-btn" id="v-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></a>
+    <button class="icon-btn" id="v-versions" title="Versions"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg></button>
     <button class="icon-btn" id="v-rename" title="Rename"><svg class="ic"><use href="/assets/icons.svg#i-pencil"/></svg></button>
     <button class="icon-btn danger" id="v-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
     <button class="icon-btn" id="v-close" title="Close (Esc)"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
@@ -295,7 +350,27 @@
     </div>
     <span class="sub">Accent colour</span>
     <div class="swatches" id="set-accent"></div>
-    <p class="muted small">Saved to your account, so it follows you to every device.</p>
+    <p class="muted small">Theme and colour are saved to your account, so they follow you to every device.</p>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</span>
+    <p class="muted small">When a file is replaced (a new upload, or an app saving over WebDAV) the old copy can be kept.</p>
+    <label class="field"><span>Versioning</span>
+      <select id="set-vmode">
+        <option value="off">Off</option>
+        <option value="trashcan">Trash can</option>
+        <option value="simple">Simple</option>
+        <option value="staggered">Staggered</option>
+      </select>
+    </label>
+    <p class="muted small" id="set-vhelp"></p>
+    <div class="fields2">
+      <label class="field" id="set-keep-f"><span>Keep versions</span><input id="set-keep" type="number" min="1" max="100" inputmode="numeric"></label>
+      <label class="field" id="set-days-f"><span id="set-days-l">Clean out after (days)</span><input id="set-days" type="number" min="0" max="3650" inputmode="numeric"></label>
+    </div>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</span>
+    <div class="fields2">
+      <label class="field"><span>Clean out after (days)</span><input id="set-tdays" type="number" min="0" max="3650" inputmode="numeric"></label>
+    </div>
+    <p class="muted small">0 keeps deleted items until you empty the trash yourself.</p>
     <div class="btns">
       <button type="button" class="btn" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button>
       <div class="spacer"></div>
@@ -318,6 +393,18 @@
       <button value="cancel" class="btn" formnovalidate>Cancel</button>
       <button value="ok" class="btn primary">Save</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="versions">
+  <form method="dialog">
+    <div class="vd-head">
+      <span id="vd-icon"></span>
+      <div class="grow"><h3 id="vd-name"></h3><div class="muted small" id="vd-cur"></div></div>
+      <button value="close" class="icon-btn" title="Close"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
+    </div>
+    <div id="vd-list"></div>
+    <p class="muted small" id="vd-policy"></p>
   </form>
 </dialog>
 

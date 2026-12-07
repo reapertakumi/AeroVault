@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// TrashDays is how long deleted items are kept before they are removed for good.
+// TrashDays is how long deleted items are kept by default before they are
+// removed for good (each user can change it).
 const TrashDays = 30
 
 // ErrTrashNotFound means no trash item with that id belongs to the user.
@@ -42,7 +43,7 @@ type Trash struct {
 
 func NewTrash(db *sql.DB, svc *Service, styles *Styles) *Trash {
 	t := &Trash{db: db, svc: svc, styles: styles}
-	svc.extraUsage = t.Bytes
+	svc.trash = t
 	return t
 }
 
@@ -220,9 +221,12 @@ func (t *Trash) Empty(userID int64) (int, error) {
 	return len(items), nil
 }
 
-// Purge removes every user's items deleted before the cutoff.
-func (t *Trash) Purge(before time.Time) {
-	rows, err := t.db.Query(`SELECT id,user_id FROM trash WHERE deleted_at < ?`, before.Unix())
+// Purge removes items that have been in the trash longer than their owner's
+// setting (Retention.TrashDays, 0 meaning keep them).
+func (t *Trash) Purge(now time.Time) {
+	rows, err := t.db.Query(`SELECT t.id, t.user_id FROM trash t LEFT JOIN retention r ON r.user_id = t.user_id
+		WHERE COALESCE(r.trash_days, ?) > 0 AND t.deleted_at < ? - COALESCE(r.trash_days, ?) * 86400`,
+		TrashDays, now.Unix(), TrashDays)
 	if err != nil {
 		return
 	}
@@ -244,7 +248,7 @@ func (t *Trash) Purge(before time.Time) {
 		}
 	}
 	if len(old) > 0 {
-		log.Printf("trash: removed %d item(s) older than %d days", len(old), TrashDays)
+		log.Printf("trash: removed %d old item(s)", len(old))
 	}
 }
 

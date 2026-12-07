@@ -86,7 +86,7 @@ func TestTrashWebAndDAV(t *testing.T) {
 	// Purge removes items older than the cutoff.
 	h.do("PUT", "/api/files/content?path=/old.txt", "o", nil)
 	h.do("POST", "/api/files/delete", `{"paths":["/old.txt"]}`, nil)
-	h.s.Trash.Purge(time.Now().Add(time.Minute))
+	h.s.Trash.Purge(time.Now().AddDate(0, 0, files.TrashDays+1))
 	decode(t, h.do("GET", "/api/trash", "", nil), &list)
 	if len(list.Items) != 0 {
 		t.Fatal("purge kept an old item")

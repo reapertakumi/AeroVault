@@ -26,6 +26,7 @@ type Handler struct {
 	Files    *files.Service
 	Trash    *files.Trash
 	Styles   *files.Styles
+	Versions *files.Versions
 	Limiter  *auth.Limiter
 	ClientIP func(*http.Request) string
 
@@ -81,9 +82,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut, http.MethodDelete, "MOVE", "COPY":
 		defer h.Files.InvalidateUsage(u.ID)
 	}
-	var fsys webdav.FileSystem = webdav.Dir(root)
-	if h.Trash != nil {
-		fsys = trashFS{Dir: webdav.Dir(root), trash: h.Trash, userID: u.ID, root: root}
+	fsys := vaultFS{Dir: webdav.Dir(root), trash: h.Trash, versions: h.Versions, userID: u.ID, root: root}
+
+	// Apps that save by writing a temp file and moving it over the original
+	// would otherwise send the original to the trash: keep it as a version.
+	if (r.Method == "MOVE" || r.Method == "COPY") && h.Versions != nil && r.Header.Get("Overwrite") != "F" {
+		if d, err := url.Parse(r.Header.Get("Destination")); err == nil && strings.HasPrefix(d.Path, Prefix+"/") {
+			if err := h.Versions.Archive(u.ID, root, strings.TrimPrefix(d.Path, Prefix), false); err != nil {
+				log.Printf("webdav: keep version of %s: %v", d.Path, err)
+			}
+		}
 	}
 	sw := &statusWriter{ResponseWriter: w}
 	(&webdav.Handler{
@@ -97,30 +105,49 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 	}).ServeHTTP(sw, r)
 
-	// A folder moved or renamed over WebDAV keeps its color and icon.
-	if r.Method == "MOVE" && h.Styles != nil && (sw.status == http.StatusCreated || sw.status == http.StatusNoContent) {
+	// A folder moved or renamed over WebDAV keeps its color and icon, and
+	// files keep their versions.
+	if r.Method == "MOVE" && (sw.status == http.StatusCreated || sw.status == http.StatusNoContent) {
 		if d, err := url.Parse(r.Header.Get("Destination")); err == nil {
 			from := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Prefix), "/")
 			to := strings.TrimSuffix(strings.TrimPrefix(d.Path, Prefix), "/")
 			if from != "" && to != "" {
-				h.Styles.Move(u.ID, from, to)
+				if h.Styles != nil {
+					h.Styles.Move(u.ID, from, to)
+				}
+				if h.Versions != nil {
+					h.Versions.Move(u.ID, from, to)
+				}
 			}
 		}
 	}
 }
 
-// trashFS is webdav.Dir, except that deleting puts things in the trash.
-// The junk files macOS and Windows scatter around are deleted outright.
-type trashFS struct {
+// vaultFS is webdav.Dir, except that deleting puts things in the trash and
+// overwriting a file keeps the old content as a version. The junk files
+// macOS and Windows scatter around are deleted outright.
+type vaultFS struct {
 	webdav.Dir
-	trash  *files.Trash
-	userID int64
-	root   string
+	trash    *files.Trash
+	versions *files.Versions
+	userID   int64
+	root     string
 }
 
-func (t trashFS) RemoveAll(ctx context.Context, name string) error {
+// OpenFile: a PUT opens the file with O_TRUNC and writes into it, so move the
+// old content away first.
+func (t vaultFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
+	if flag&os.O_TRUNC != 0 && t.versions != nil {
+		if err := t.versions.Archive(t.userID, t.root, name, false); err != nil {
+			log.Printf("webdav: keep version of %s: %v", name, err)
+		}
+	}
+	return t.Dir.OpenFile(ctx, name, flag, perm)
+}
+
+func (t vaultFS) RemoveAll(ctx context.Context, name string) error {
 	base := path.Base(name)
-	if strings.HasPrefix(base, "._") || strings.HasPrefix(base, "~$") || base == ".DS_Store" ||
+	if t.trash == nil || strings.HasPrefix(base, "._") || strings.HasPrefix(base, "~$") || base == ".DS_Store" ||
 		strings.EqualFold(base, "Thumbs.db") || strings.EqualFold(base, "desktop.ini") {
 		return t.Dir.RemoveAll(ctx, name)
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,7 +32,10 @@ type Service struct {
 	usageMu sync.Mutex
 	usage   map[int64]usageEntry
 
-	extraUsage func(userID int64) int64 // bytes held elsewhere (the trash)
+	// Set by NewTrash and NewVersions. Both count toward a user's usage, and
+	// versions keep the old content of files that are replaced.
+	trash    *Trash
+	versions *Versions
 }
 
 type usageEntry struct {
@@ -40,12 +44,13 @@ type usageEntry struct {
 }
 
 type Entry struct {
-	Name    string `json:"name"`
-	IsDir   bool   `json:"isDir"`
-	Size    int64  `json:"size"`
-	ModTime int64  `json:"mtime"`
-	Color   string `json:"color,omitempty"` // folders: chosen color
-	Icon    string `json:"icon,omitempty"`  // folders: chosen icon
+	Name     string `json:"name"`
+	IsDir    bool   `json:"isDir"`
+	Size     int64  `json:"size"`
+	ModTime  int64  `json:"mtime"`
+	Color    string `json:"color,omitempty"`    // folders: chosen color
+	Icon     string `json:"icon,omitempty"`     // folders: chosen icon
+	Versions int    `json:"versions,omitempty"` // files: older versions kept
 }
 
 func New(dataDir string) (*Service, error) {
@@ -221,8 +226,11 @@ func (s *Service) Usage(userID int64) (int64, error) {
 		}
 		return nil
 	})
-	if s.extraUsage != nil {
-		total += s.extraUsage(userID)
+	if s.trash != nil {
+		total += s.trash.Bytes(userID)
+	}
+	if s.versions != nil {
+		total += s.versions.Bytes(userID)
 	}
 	s.usageMu.Lock()
 	s.usage[userID] = usageEntry{bytes: total, at: time.Now()}
@@ -260,6 +268,17 @@ func (s *Service) CheckQuota(userID, quota, n int64) error {
 	return nil
 }
 
+// keepVersion keeps the current content of rel as a version, just before a
+// new file is renamed over it.
+func (s *Service) keepVersion(userID int64, root, rel string) {
+	if s.versions == nil {
+		return
+	}
+	if err := s.versions.Archive(userID, root, rel, true); err != nil {
+		log.Printf("versions: keep %s: %v", rel, err)
+	}
+}
+
 // WriteStream streams r into rel atomically (temp file + rename). No buffering in RAM.
 func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int64, error) {
 	abs, err := Resolve(root, rel)
@@ -284,6 +303,7 @@ func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int6
 		os.Remove(tmp.Name())
 		return n, err
 	}
+	s.keepVersion(userID, root, rel)
 	if err := os.Rename(tmp.Name(), abs); err != nil {
 		os.Remove(tmp.Name())
 		return n, err

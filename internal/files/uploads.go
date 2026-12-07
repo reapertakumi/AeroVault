@@ -163,6 +163,7 @@ func (u *Uploads) Finish(up *Upload, root string, overwrite bool) error {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
 		return err
 	}
+	u.svc.keepVersion(up.UserID, root, up.Path)
 	if err := os.Rename(up.tmp, abs); err != nil {
 		return err
 	}

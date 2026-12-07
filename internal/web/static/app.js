@@ -133,6 +133,7 @@
   function toast(msg, isErr, action) {
     const t = el('div', { class: 'toast' + (isErr ? ' err' : '') }, icon(isErr ? 'info' : 'check'), el('span', {}, msg));
     if (action) t.append(el('button', { class: 't-act', onclick: () => { t.remove(); action.run(); } }, action.label));
+    for (const o of $('toasts').children) if (!action && o.textContent === msg) o.remove();
     $('toasts').append(t);
     setTimeout(() => t.remove(), action ? 8000 : isErr ? 5000 : 3000);
   }
@@ -232,7 +233,7 @@
   };
 
   // ---------- routing ----------
-  const VIEWS = ['files', 'search', 'photos', 'connect', 'trash', 'admin'];
+  const VIEWS = ['files', 'search', 'photos', 'connect', 'trash', 'storage', 'admin'];
   function route() {
     const h = location.hash || '#/files/';
     closeSidebar();
@@ -247,7 +248,8 @@
     } else if (h === '#/photos') { show('photos'); loadPhotos(); }
     else if (h === '#/connect') { show('connect'); renderConnect(); }
     else if (h === '#/trash') { show('trash'); loadTrash(); }
-    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadUsers(); loadBackups(); }
+    else if (h === '#/storage') { show('storage'); loadStorage(); }
+    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); }
     else location.hash = '#/files/';
   }
   function show(v) {
@@ -325,7 +327,7 @@
 
   function metaLine(f) {
     if (f.isDir) return fmtDate(f.mtime);
-    return fmtSize(f.size) + ' · ' + fmtDate(f.mtime);
+    return fmtSize(f.size) + ' · ' + fmtDate(f.mtime) + (f.versions ? ` · ${f.versions} version${f.versions > 1 ? 's' : ''}` : '');
   }
 
   // preview image for an entry: thumbnail, or browser-captured video poster
@@ -436,6 +438,7 @@
       '-',
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
+      !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
       f.isDir && { icon: 'palette', label: 'Color & icon…', run: () => editStyle(f, p) },
       { icon: 'check', label: selected.has(p) ? 'Deselect' : 'Select', run: () => toggleSel(p) },
       '-',
@@ -545,6 +548,7 @@
   function refreshCurrent() {
     if (view === 'files') loadFiles();
     else if (view === 'trash') loadTrash();
+    else if (view === 'storage') loadStorage();
     else if (view === 'photos') loadPhotos();
     else if (view === 'search') runSearch($('search').value);
   }
@@ -859,6 +863,7 @@
     if (vIndex >= vItems.length) vIndex = vItems.length - 1;
     if (!vItems.length) closeViewer(); else renderViewer();
   };
+  $('v-versions').onclick = () => openVersions(vItems[vIndex]);
   $('v-rename').onclick = async () => {
     const f = vItems[vIndex];
     const np = await renameItem(f.path, false);
@@ -962,7 +967,268 @@
     }));
   }
   $('set-theme').querySelectorAll('button').forEach((b) => { b.onclick = () => setPref('theme', b.dataset.v === 'dark' ? '' : b.dataset.v); });
-  $('btn-settings').onclick = () => { closeSidebar(); renderSettings(); $('settings').showModal(); };
+  $('btn-settings').onclick = () => openSettings();
+  async function openSettings() {
+    closeSidebar();
+    renderSettings();
+    $('settings').showModal();
+    try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- versions & trash retention (Syncthing-style) ----------
+  let retention = null;
+  const VHELP = {
+    off: 'Replaced files are not kept.',
+    trashcan: 'Keeps the last replaced copy of each file. Copies older than the days below are removed (0 keeps them).',
+    simple: 'Keeps the newest copies of each file, up to the number below. Copies older than the days below are removed too (0 never).',
+    staggered: 'Keeps more copies of recent changes and fewer of old ones: one every 30 seconds for the first hour, one an hour for the first day, one a day for 30 days, then one a week up to the maximum age (0 forever).',
+  };
+  function policyText(r) {
+    const days = (n) => n ? `${n} day${n > 1 ? 's' : ''}` : '';
+    const v = {
+      off: 'Versioning is off: replaced files are not kept.',
+      trashcan: 'Trash can: the last replaced copy of each file' + (r.days ? `, for ${days(r.days)}.` : ', kept until you delete it.'),
+      simple: `Simple: up to ${r.keep} older copies of each file` + (r.days ? `, for ${days(r.days)}.` : '.'),
+      staggered: 'Staggered: fewer copies the older they get' + (r.days ? `, for up to ${days(r.days)}.` : ', kept forever.'),
+    }[r.mode];
+    return v;
+  }
+  function renderRetention() {
+    const r = retention;
+    $('set-vmode').value = r.mode;
+    $('set-vhelp').textContent = VHELP[r.mode];
+    $('set-keep').value = r.keep;
+    $('set-days').value = r.days;
+    $('set-tdays').value = r.trashDays;
+    $('set-keep-f').classList.toggle('hidden', r.mode !== 'simple');
+    $('set-days-f').classList.toggle('hidden', r.mode === 'off');
+    $('set-days-l').textContent = r.mode === 'staggered' ? 'Maximum age (days)' : 'Clean out after (days)';
+  }
+  let retTimer;
+  function saveRetention() {
+    clearTimeout(retTimer);
+    retTimer = setTimeout(async () => {
+      try { retention = await api('PUT', '/api/me/retention', retention); toast('Saved'); loadMe(); }
+      catch (e) { toast(e.message, true); }
+    }, 500);
+  }
+  const clampInt = (v, lo, hi, def) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
+  $('set-vmode').onchange = (e) => {
+    const m = e.target.value;
+    if (m === 'staggered' && retention.days <= 30) retention.days = 365;
+    else if (retention.mode === 'staggered' && m !== 'staggered' && retention.days === 365) retention.days = 30;
+    retention.mode = m;
+    renderRetention(); saveRetention();
+  };
+  $('set-keep').onchange = (e) => { retention.keep = clampInt(e.target.value, 1, 100, 5); renderRetention(); saveRetention(); };
+  $('set-days').onchange = (e) => { retention.days = clampInt(e.target.value, 0, 3650, 30); renderRetention(); saveRetention(); };
+  $('set-tdays').onchange = (e) => { retention.trashDays = clampInt(e.target.value, 0, 3650, 30); renderRetention(); saveRetention(); };
+
+  // ---------- versions of one file ----------
+  let vdFile = null;
+  async function openVersions(f) {
+    vdFile = f;
+    $('vd-icon').replaceChildren(iconFor(f.name));
+    $('vd-name').textContent = f.name;
+    $('vd-cur').textContent = parent(f.path) === '/' ? 'My files' : parent(f.path);
+    $('vd-list').replaceChildren(el('div', { class: 'none' }, 'Loading…'));
+    $('vd-policy').textContent = '';
+    if (!$('versions').open) $('versions').showModal();
+    let d;
+    try { d = await api('GET', '/api/versions?path=' + q(f.path)); } catch (e) { return toast(e.message, true); }
+    const cur = el('div', { class: 'vrow cur' }, el('span', { class: 'dot' }),
+      el('div', { class: 'grow' }, el('div', {}, 'Current version'),
+        el('div', { class: 'muted small' }, `${fmtSize(f.size)} · modified ${f.mtime ? dateTimeFmt.format(new Date(f.mtime * 1000)) : '—'}`)));
+    const rows = d.items.map((v) => el('div', { class: 'vrow' }, el('span', { class: 'dot' }),
+      el('div', { class: 'grow' }, el('div', {}, dateTimeFmt.format(new Date(v.mtime * 1000))),
+        el('div', { class: 'muted small' }, `${fmtSize(v.size)} · replaced ${fmtDate(v.createdAt)}`)),
+      el('div', { class: 'acts' },
+        el('a', { class: 'icon-btn hide-sm', title: 'Open', href: `/api/versions/${v.id}/content`, target: '_blank', rel: 'noopener' }, icon('eye')),
+        el('a', { class: 'icon-btn', title: 'Download', href: `/api/versions/${v.id}/content?download=1` }, icon('download')),
+        el('button', { type: 'button', class: 'icon-btn', title: 'Restore this version', onclick: () => restoreVersion(v) }, icon('undo-2')),
+        el('button', { type: 'button', class: 'icon-btn danger', title: 'Delete this version', onclick: () => deleteVersion(v) }, icon('trash-2')))));
+    $('vd-list').replaceChildren(cur, ...rows);
+    if (!d.items.length) $('vd-list').append(el('div', { class: 'none' }, 'No older versions yet. They appear here when the file is replaced.'));
+    $('vd-policy').textContent = policyText(d.retention) + ' Change it in Settings.';
+  }
+  async function restoreVersion(v) {
+    try { await api('POST', `/api/versions/${v.id}/restore`); } catch (e) { return toast(e.message, true); }
+    const when = dateTimeFmt.format(new Date(v.mtime * 1000));
+    // the content that was current is now the newest version: Undo restores it
+    let undo = null;
+    try { const d = await api('GET', '/api/versions?path=' + q(v.path)); undo = d.items[0]; } catch { /* no undo */ }
+    toast(`Restored the version from ${when}`, false, undo && { label: 'Undo', run: () => restoreVersion(undo) });
+    vdFile = { ...vdFile, size: v.size, mtime: v.mtime };
+    if ($('versions').open) openVersions(vdFile);
+    refreshCurrent();
+    loadMe();
+  }
+  async function deleteVersion(v) {
+    const ok = await modal({ title: 'Delete this version?', text: `The copy from ${dateTimeFmt.format(new Date(v.mtime * 1000))} is deleted for good.`, ok: 'Delete', danger: true });
+    if (!ok) return;
+    try { await api('DELETE', '/api/versions/' + v.id); } catch (e) { return toast(e.message, true); }
+    openVersions(vdFile);
+    refreshCurrent();
+    loadMe();
+  }
+
+  // ---------- storage ----------
+  const CATS = {
+    videos: ['Videos', '#4f8cff'], photos: ['Photos', '#30a46c'], music: ['Music', '#d6409f'],
+    documents: ['Documents', '#f5b400'], archives: ['Archives', '#f76b15'], other: ['Other', '#8b93a3'],
+    versions: ['File versions', '#12a594'], trash: ['Trash', '#606878'],
+  };
+  async function loadStorage() {
+    document.title = 'Storage · AeroVault';
+    let d;
+    try { d = await api('GET', '/api/storage'); } catch (e) { return toast(e.message, true); }
+    if (view !== 'storage') return;
+    const b = d.breakdown;
+    const parts = [...b.categories.map((c) => ({ key: c.name, bytes: c.bytes, files: c.files })),
+      { key: 'versions', bytes: d.versionBytes, files: d.versionCount }, { key: 'trash', bytes: d.trashBytes, files: d.trashItems }];
+    const used = d.usedBytes;
+    $('st-used').textContent = fmtSize(used);
+    $('st-of').textContent = d.quotaBytes ? `of ${fmtSize(d.quotaBytes)} quota · ${b.files.toLocaleString()} files in ${b.folders.toLocaleString()} folders`
+      : `used · ${b.files.toLocaleString()} files in ${b.folders.toLocaleString()} folders`;
+    const denom = Math.max(d.quotaBytes || used, 1);
+    $('st-bar').replaceChildren(...parts.filter((x) => x.bytes > 0).map((x) => {
+      const i = el('i', { title: `${CATS[x.key][0]}: ${fmtSize(x.bytes)}` });
+      i.style.setProperty('--c', CATS[x.key][1]);
+      i.style.width = (x.bytes / denom * 100) + '%';
+      return i;
+    }));
+    $('st-legend').replaceChildren(...parts.map((x) => {
+      const sw = el('span', { class: 'sw' });
+      sw.style.setProperty('--c', CATS[x.key][1]);
+      const unit = x.key === 'versions' ? 'version' : x.key === 'trash' ? 'item' : 'file';
+      return el('div', {}, sw, el('div', { class: 'lbl' }, el('div', {}, CATS[x.key][0]),
+        el('div', { class: 'muted small' }, `${x.files.toLocaleString()} ${unit}${x.files === 1 ? '' : 's'}`)),
+        el('span', { class: 'v' }, fmtSize(x.bytes)));
+    }));
+    $('st-ver').replaceChildren(fmtSize(d.versionBytes), el('small', {}, `${d.versionCount.toLocaleString()} version${d.versionCount === 1 ? '' : 's'}`));
+    $('st-ver-policy').textContent = policyText(d.retention);
+    $('st-ver-clear').disabled = !d.versionCount;
+    $('st-trash').replaceChildren(fmtSize(d.trashBytes), el('small', {}, `${d.trashItems} item${d.trashItems === 1 ? '' : 's'}`));
+    $('st-trash-policy').textContent = d.retention.trashDays ? `Items are removed ${d.retention.trashDays} days after you delete them.` : 'Items stay until you empty the trash.';
+    if (d.diskTotal) {
+      $('st-disk').replaceChildren(fmtSize(d.diskFree), el('small', {}, 'free'));
+      const pct = 100 - d.diskFree / d.diskTotal * 100;
+      $('st-disk-bar').style.width = pct + '%';
+      $('st-disk-bar').classList.toggle('full', pct > 90);
+      $('st-disk-note').textContent = `${Math.round(pct)}% of ${fmtSize(d.diskTotal)} used on the server's disk, by everyone.`;
+    }
+    const largest = b.largest.map((f) => ({ ...f, name: base(f.path) }));
+    $('st-largest').replaceChildren(...largest.map((f, i) => {
+      const mini = el('div', { class: 'mini' }, iconFor(f.name));
+      addPreview(mini, f, f.path);
+      const row = el('div', { class: 'row' }, mini,
+        el('div', { class: 'grow' }, el('div', { class: 'name' }, f.name), el('div', { class: 'path' }, parent(f.path) === '/' ? 'My files' : parent(f.path))),
+        el('div', { class: 'c' }, fmtSize(f.size)), el('div', { class: 'c date' }, fmtDate(f.mtime)));
+      row.onclick = () => openViewer(largest, i);
+      return row;
+    }));
+    if (!largest.length) $('st-largest').append(el('div', { class: 'muted small' }, 'No files yet.'));
+  }
+  $('st-ver-settings').onclick = () => openSettings();
+  $('st-ver-clear').onclick = async () => {
+    const ok = await modal({ title: 'Delete all file versions?', text: 'Every older copy of every file is deleted for good. Your current files are not touched.', ok: 'Delete all', danger: true });
+    if (!ok) return;
+    try { const d = await api('POST', '/api/versions/delete-all'); toast(`Deleted ${d.deleted} version${d.deleted === 1 ? '' : 's'}`); }
+    catch (e) { toast(e.message, true); }
+    loadStorage(); loadMe();
+  };
+  $('st-dups').onclick = async () => {
+    const btn = $('st-dups');
+    btn.disabled = true;
+    btn.querySelector('span').textContent = 'Scanning…';
+    let d;
+    try { d = await api('GET', '/api/storage/duplicates'); }
+    catch (e) { toast(e.message, true); return; }
+    finally { btn.disabled = false; btn.querySelector('span').textContent = 'Scan again'; }
+    $('st-dups-note').textContent = d.groups.length
+      ? `${d.groups.length} set${d.groups.length > 1 ? 's' : ''} of identical files. Removing the extra copies frees ${fmtSize(d.wasted)}.`
+      : 'No duplicates found. Nice and tidy.';
+    $('st-dups-list').replaceChildren(...d.groups.map((g) => {
+      const box = el('div', { class: 'dup' });
+      const head = el('div', { class: 'dup-head' }, el('b', {}, `${g.files.length} copies`), el('span', { class: 'muted' }, `${fmtSize(g.size)} each · ${fmtSize(g.size * (g.files.length - 1))} extra`));
+      box.append(head, ...g.files.map((f) => {
+        const ff = { ...f, name: base(f.path) };
+        const mini = el('div', { class: 'mini' }, iconFor(ff.name));
+        addPreview(mini, ff, f.path);
+        const row = el('div', { class: 'row' }, mini,
+          el('div', { class: 'grow' }, el('div', { class: 'name' }, ff.name), el('div', { class: 'path' }, parent(f.path) === '/' ? 'My files' : parent(f.path))),
+          el('div', { class: 'acts' },
+            el('button', { class: 'icon-btn', title: 'Show in folder', onclick: () => { location.hash = filesHash(parent(f.path)); } }, icon('folder-input')),
+            el('button', { class: 'icon-btn danger', title: 'Move this copy to trash', onclick: async () => {
+              if (!(await deletePaths([f.path]))) return;
+              row.remove();
+              if (box.querySelectorAll('.row').length < 2) box.remove();
+            } }, icon('trash-2'))));
+        return row;
+      }));
+      return box;
+    }));
+  };
+
+  // ---------- server health (admin) ----------
+  let hlTimer;
+  const fmtDur = (s) => {
+    if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min';
+    if (s < 86400) return Math.round(s / 3600) + ' h';
+    const d = Math.floor(s / 86400);
+    return d + (d === 1 ? ' day' : ' days');
+  };
+  function hlTile(ic, title, value, unit, sub, pct, level) {
+    const v = el('div', { class: 'hl-v' + (level ? ' ' + level : '') }, value, unit ? el('small', {}, unit) : null);
+    const t = el('div', { class: 'hl' }, el('div', { class: 'hl-t' }, icon(ic), title), v);
+    if (pct != null) {
+      const i = el('i', { class: level || '' });
+      i.style.width = Math.min(100, Math.max(0, pct)) + '%';
+      t.append(el('div', { class: 'meter' }, i));
+    }
+    if (sub) t.append(el('div', { class: 'hl-s', title: sub }, sub));
+    return t;
+  }
+  async function loadHealth() {
+    clearTimeout(hlTimer);
+    let d;
+    try { d = await api('GET', '/api/admin/health'); } catch (e) { return; }
+    if (view !== 'admin') return;
+    const r = d.report;
+    $('hl-model').textContent = r.model || `${r.os}/${r.arch}`;
+    $('hl-warn').replaceChildren(...(d.warnings.length ? d.warnings.map((w) => el('div', { class: 'alert ' + w.level }, icon('triangle-alert'), el('span', {}, w.text)))
+      : [el('div', { class: 'alert ok' }, icon('circle-check'), el('span', {}, 'Everything looks good.'))]));
+    const tiles = [];
+    const t = r.cpu.tempC;
+    if (t) tiles.push(hlTile('thermometer', 'CPU temperature', t.toFixed(1), '°C', r.cpu.freqMHz ? `Running at ${r.cpu.freqMHz} MHz` : '', t / 85 * 100, t >= 80 ? 'bad' : t >= 70 ? 'warn' : ''));
+    tiles.push(hlTile('cpu', 'CPU', Math.round(r.cpu.usage), '%', `Load ${r.cpu.load.map((x) => x.toFixed(2)).join(' · ')} · ${r.cpu.cores} cores · AeroVault ${r.cpu.process}%`, r.cpu.usage, r.cpu.usage > 90 ? 'warn' : ''));
+    const m = r.memory;
+    if (m.limit) tiles.push(hlTile('memory-stick', 'AeroVault memory', fmtSize(m.used), `of ${fmtSize(m.limit)}`, `Container limit · Go heap ${fmtSize(m.goHeap)}`, m.used / m.limit * 100, m.used > m.limit * 0.9 ? 'warn' : ''));
+    else tiles.push(hlTile('memory-stick', 'AeroVault memory', fmtSize(m.processRSS), '', `Go heap ${fmtSize(m.goHeap)} · ${m.goroutines} goroutines`));
+    if (m.total) tiles.push(hlTile('memory-stick', 'Server memory', fmtSize(m.available), 'free', `of ${fmtSize(m.total)}`, (1 - m.available / m.total) * 100));
+    for (const k of r.disks) {
+      if (k.same) continue;
+      const pct = (1 - k.free / k.total) * 100;
+      const shared = r.disks.filter((x) => x.same === k.name).map((x) => x.name);
+      tiles.push(hlTile('hard-drive', k.name + (shared.length ? ' & ' + shared.join(', ') : '') + ' disk', fmtSize(k.free), 'free',
+        `${Math.round(pct)}% of ${fmtSize(k.total)} used` + (shared.length ? ' · backups share this disk' : ''), pct, pct > 95 ? 'bad' : pct > 85 ? 'warn' : ''));
+    }
+    if (r.throttle.known) {
+      const now = r.throttle.now, past = r.throttle.past;
+      tiles.push(hlTile('zap', 'Power & throttling', now.length ? now[0] : 'OK', '',
+        past.length ? 'Since boot: ' + past.join(', ') : 'No problems since boot', null, now.length ? 'bad' : past.length ? 'warn' : ''));
+    }
+    const lb = d.lastBackup;
+    if (lb) tiles.push(hlTile('archive', 'Last backup', lb.status === 'failed' ? 'Failed' : fmtDate(lb.startedAt), '',
+      lb.status === 'failed' ? lb.error : `${fmtSize(lb.bytes)} new · ${lb.files.toLocaleString()} files` + (d.backupSchedule !== 'off' ? ` · daily at ${d.backupSchedule}` : ''), null, lb.status === 'failed' ? 'bad' : ''));
+    else tiles.push(hlTile('archive', 'Last backup', 'None yet', '', d.backupSchedule !== 'off' ? `Daily at ${d.backupSchedule}` : 'Scheduled backups are off'));
+    tiles.push(hlTile('clock', 'Uptime', fmtDur(r.uptimeSystem || r.uptimeProcess), '', `AeroVault running ${fmtDur(r.uptimeProcess)} · ${d.version}`));
+    tiles.push(hlTile('users', 'Users', String(d.users), '', `${fmtSize(d.usedBytes)} stored in total`));
+    $('hl-grid').replaceChildren(...tiles);
+    $('hl-foot').textContent = `${r.hostname} · ${r.go} · updates every 5 seconds`;
+    if (!document.hidden) hlTimer = setTimeout(() => { if (view === 'admin') loadHealth(); }, 5000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'admin') loadHealth(); });
 
   // ---------- folder colour & icon ----------
   let fsState = null;

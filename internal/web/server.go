@@ -19,6 +19,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/dav"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 )
 
@@ -37,6 +38,11 @@ type Server struct {
 	Thumbs  *thumbs.Service
 	Trash   *files.Trash
 	Styles  *files.Styles
+
+	Versions *files.Versions
+	Dups     *files.Duplicates
+	Health   *health.Monitor
+	Version  string
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -69,6 +75,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/me/password", a(s.handleChangePassword))
 	mux.Handle("PUT /api/me/prefs", a(s.handlePrefs))
 	mux.Handle("POST /api/folders/style", a(s.handleFolderStyle))
+	mux.Handle("GET /api/me/retention", a(s.handleRetention))
+	mux.Handle("PUT /api/me/retention", a(s.handleSetRetention))
+	mux.Handle("GET /api/versions", a(s.handleVersions))
+	mux.Handle("GET /api/versions/{id}/content", a(s.handleVersionContent))
+	mux.Handle("POST /api/versions/{id}/restore", a(s.handleVersionRestore))
+	mux.Handle("DELETE /api/versions/{id}", a(s.handleVersionDelete))
+	mux.Handle("POST /api/versions/delete-all", a(s.handleVersionsDeleteAll))
+	mux.Handle("GET /api/storage", a(s.handleStorage))
+	mux.Handle("GET /api/storage/duplicates", a(s.handleDuplicates))
 	mux.Handle("GET /api/trash", a(s.handleTrashList))
 	mux.Handle("POST /api/trash/restore", a(s.handleTrashRestore))
 	mux.Handle("POST /api/trash/delete", a(s.handleTrashDelete))
@@ -97,12 +112,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/users/{id}", ad(s.handleUpdateUser))
 	mux.Handle("POST /api/admin/users/{id}/password", ad(s.handleResetPassword))
 	mux.Handle("DELETE /api/admin/users/{id}", ad(s.handleDeleteUser))
+	mux.Handle("GET /api/admin/health", ad(s.handleHealth))
 	mux.Handle("GET /api/admin/backups", ad(s.handleBackups))
 	mux.Handle("POST /api/admin/backups", ad(s.handleBackupNow))
 	mux.Handle("GET /api/admin/backups/{name}/download", ad(s.handleBackupDownload))
 
 	// WebDAV (all methods)
-	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Limiter: s.Limiter, ClientIP: s.clientIP})
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	// Windows' WebDAV client probes the server root with OPTIONS before it
 	// talks to /dav/; answer like a DAV server so mapping a drive works.
