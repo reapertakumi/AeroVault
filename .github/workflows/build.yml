@@ -1,7 +1,10 @@
 name: build
 
-# Every push builds and publishes a linux/arm64 image (Raspberry Pi 5) to GHCR.
-# Pull requests are built and tested but not published.
+# Every push is tested. Only these publish a linux/arm64 image (Raspberry Pi 5) to GHCR:
+#   main          -> :latest
+#   experimental  -> :experimental
+#   tag v1.2.3    -> :1.2.3
+# Other branches and pull requests are built but not published.
 on:
   push:
     branches: ["**"]
@@ -26,6 +29,8 @@ jobs:
 
   image:
     needs: test
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,7 +44,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -50,18 +55,16 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=sha,prefix=sha-
-            type=ref,event=branch
-            type=ref,event=pr
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=experimental,enable=${{ github.ref == 'refs/heads/experimental' }}
             type=semver,pattern={{version}}
-            type=raw,value=latest,enable={{is_default_branch}}
 
       # The Dockerfile cross-compiles Go for arm64 on the amd64 runner, so no QEMU is needed.
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_name }}-${{ github.sha }}

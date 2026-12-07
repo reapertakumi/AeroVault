@@ -11,7 +11,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive
 - About 15 MB image, about 20–30 MB RAM idle
 
-Every push to GitHub builds `ghcr.io/reapertakumi/aerovault` for `linux/arm64`. Images are tagged `latest` (main), `main`, `sha-<commit>` and `vX.Y.Z` for tags.
+Every push to GitHub is tested. Images for `linux/arm64` are published to `ghcr.io/reapertakumi/aerovault` as `:latest` (from `main`) and `:experimental` (from the `experimental` branch), plus `:X.Y.Z` for `vX.Y.Z` tags. To try experimental builds, use `image: ghcr.io/reapertakumi/aerovault:experimental` in `docker-compose.yml`.
 
 ## Why Go + SQLite
 
