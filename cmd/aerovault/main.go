@@ -5,11 +5,13 @@
 //	aerovault create-admin USER PASSWORD  create an admin account
 //	aerovault reset-password USER PASSWORD
 //	aerovault backup                      take a snapshot now
+//	aerovault bench                       time thumbnail generation on this machine
 package main
 
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -48,9 +50,20 @@ func main() {
 	switch cmd {
 	case "healthcheck":
 		os.Exit(healthcheck(cfg))
+	case "bench":
+		dir := filepath.Join(cfg.DataDir, "tmp")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			log.Fatal(err)
+		}
+		log.SetOutput(io.Discard) // keep the table clean; errors still go to stderr below
+		if err := thumbs.Bench(dir, os.Stdout); err != nil {
+			log.SetOutput(os.Stderr)
+			log.Fatal(err)
+		}
+		return
 	case "serve", "create-admin", "reset-password", "backup":
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (serve|healthcheck|create-admin|reset-password|backup)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (serve|healthcheck|create-admin|reset-password|backup|bench)\n", cmd)
 		os.Exit(2)
 	}
 

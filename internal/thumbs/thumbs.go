@@ -17,12 +17,14 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	_ "image/gif"
 	_ "image/png"
@@ -136,9 +138,13 @@ func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (s
 		wg.Done()
 	}()
 
+	start := time.Now()
 	img, err := s.render(abs, box)
 	if err != nil {
 		return "", err
+	}
+	if d := time.Since(start); d > time.Second {
+		log.Printf("thumbnail: %dpx of %s took %s", box, fi.Name(), d.Round(10*time.Millisecond))
 	}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 82}); err != nil {

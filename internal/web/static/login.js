@@ -6,8 +6,7 @@
     if (s.user) { location.href = '/'; return; }
     if (s.setupNeeded) {
       setup = true;
-      $('heading').textContent = 'Set up AeroVault';
-      $('subtitle').textContent = 'First run: create the administrator account.';
+      $('subtitle').textContent = 'First run: create the admin account';
       $('submit').textContent = 'Create admin';
       $('confirm-wrap').classList.remove('hidden');
       $('password').autocomplete = 'new-password';

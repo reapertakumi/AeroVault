@@ -59,6 +59,7 @@ docker compose exec aerovault /aerovault create-admin alice 'a-long-password'
 docker compose exec aerovault /aerovault reset-password alice 'new-password'
 docker compose exec aerovault /aerovault backup
 docker compose exec aerovault /aerovault version
+docker compose exec aerovault /aerovault bench    # how fast this Pi makes photo thumbnails
 ```
 
 ## WebDAV
@@ -72,7 +73,7 @@ URL: `http://<pi-ip>:8080/dav/`. Log in with your normal username and password.
 
 ## Thumbnails
 
-Thumbnails and previews are cached in `./data/thumbs/`. They are not part of backups and can be deleted at any time; they are rebuilt on demand. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser (MP4/H.264, WebM; MKV and HEVC depend on the browser).
+Thumbnails and previews are cached in `./data/thumbs/`. They are not part of backups and can be deleted at any time; they are rebuilt on demand. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser. Tested in Chromium: H.264 (MP4, MOV, MKV), VP9 and AV1 play; AVI/XviD does not (you get a download button). HEVC/H.265, the iPhone default, only shows a picture in Safari or in Chrome/Edge on computers with hardware HEVC decoding; elsewhere the viewer explains this and plays the sound. MKV files with AC3/DTS audio play without sound in Chrome.
 
 ## Icons
 

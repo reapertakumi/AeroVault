@@ -780,6 +780,20 @@
       node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumbURL(p, f.mtime) });
       node.src = contentURL(p);
       node.onerror = () => node.replaceWith(fileCard(f, p, 'Your browser cannot play this video format. Download it to play it in VLC or another player.'));
+      // A browser without an HEVC (H.265) decoder plays the sound but no picture:
+      // iPhones record HEVC by default, so say what is going on instead of a black box.
+      const vid = node;
+      vid.addEventListener('loadeddata', () => {
+        if (vid.videoWidth || !vid.isConnected) return;
+        const note = el('div', { class: 'v-note' }, icon('info'), el('div', {},
+          el('b', {}, 'This browser can\u2019t show the picture of this video.'),
+          el('div', {}, 'It is most likely HEVC (H.265), the format iPhones record in by default. Safari, and Chrome or Edge on computers with hardware HEVC support, can play it. Or download it and use VLC.')),
+          el('a', { class: 'btn small', href: contentURL(p, true) }, icon('download'), 'Download'));
+        const wrap = el('div', { class: 'v-video' });
+        vid.before(wrap);
+        wrap.append(note, vid);
+        vid.play().catch(() => {});
+      }, { once: true });
     } else if (k === 'audio') {
       node = el('div', { class: 'v-file' }, iconFor(f.name), el('audio', { controls: true, autoplay: true, src: contentURL(p) }));
     } else if (k === 'pdf') {
