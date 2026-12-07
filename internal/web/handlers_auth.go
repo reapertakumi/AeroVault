@@ -102,7 +102,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	used, _ := s.Files.Usage(u.ID)
 	prefs, _ := s.Store.Prefs(u.ID)
 	out := map[string]any{"user": u, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
-	if s.certPath != "" {
+	if s.certPath != "" && !s.viaProxy(r) {
+		// behind Tailscale/Cloudflare the address in the browser already is the right one
 		out["httpsPort"] = s.Cfg.HTTPSPublicPort
 		out["httpsSelfSigned"] = s.Cfg.TLSCert == ""
 	}
@@ -263,6 +264,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running":   s.Backups.Running(),
+		"phase":     s.Backups.Phase(),
 		"schedule":  s.Cfg.BackupTime,
 		"keep":      s.Cfg.BackupKeep,
 		"snapshots": list,
@@ -275,6 +277,25 @@ func (s *Server) handleBackupNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.Backups.Run(context.Background())
+	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
+}
+
+// handleBackupCheck starts a restore check of one snapshot (?full=1 reads
+// every file) in the background.
+func (s *Server) handleBackupCheck(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !backup.ValidName(name) {
+		jsonErr(w, http.StatusNotFound, "no such snapshot")
+		return
+	}
+	if err := s.Backups.StartCheck(name, r.URL.Query().Get("full") == "1"); err != nil {
+		if errors.Is(err, backup.ErrBusy) {
+			jsonErr(w, http.StatusConflict, err.Error())
+		} else {
+			jsonErr(w, http.StatusNotFound, "no such snapshot")
+		}
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
 }
 

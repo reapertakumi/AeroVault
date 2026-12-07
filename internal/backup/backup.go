@@ -45,6 +45,8 @@ type Manager struct {
 
 	mu      sync.Mutex
 	running bool
+	phase   string            // "backing up" or "checking" while running
+	checks  map[string]*Check // checks of snapshots the database does not know
 }
 
 type Snapshot struct {
@@ -58,6 +60,7 @@ type Snapshot struct {
 	Bytes      int64  `json:"bytes"` // bytes newly copied
 	Error      string `json:"error,omitempty"`
 	OnDisk     bool   `json:"onDisk"`
+	Check      *Check `json:"check,omitempty"`
 }
 
 type stats struct{ files, copied, linked, bytes int64 }
@@ -68,16 +71,35 @@ func (m *Manager) Running() bool {
 	return m.running
 }
 
+// Phase says what is running: "backing up", "checking" or "".
+func (m *Manager) Phase() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.phase
+}
+
+func (m *Manager) begin(phase string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.running {
+		return false
+	}
+	m.running, m.phase = true, phase
+	return true
+}
+
+func (m *Manager) end() {
+	m.mu.Lock()
+	m.running, m.phase = false, ""
+	m.mu.Unlock()
+}
+
 // Run takes a snapshot now. It returns ErrBusy if one is already in progress.
 func (m *Manager) Run(ctx context.Context) (string, error) {
-	m.mu.Lock()
-	if m.running {
-		m.mu.Unlock()
+	if !m.begin("backing up") {
 		return "", ErrBusy
 	}
-	m.running = true
-	m.mu.Unlock()
-	defer func() { m.mu.Lock(); m.running = false; m.mu.Unlock() }()
+	defer m.end()
 
 	if err := os.MkdirAll(m.BackupDir, 0o750); err != nil {
 		return "", err
@@ -104,6 +126,13 @@ func (m *Manager) Run(ctx context.Context) (string, error) {
 	log.Printf("backup %s ok: %d files (%d copied, %d linked, %d bytes) in %s",
 		name, st.files, st.copied, st.linked, st.bytes, time.Since(start).Round(time.Millisecond))
 	m.prune()
+	// Test-restore what was just written.
+	m.mu.Lock()
+	m.phase = "checking"
+	m.mu.Unlock()
+	if _, err := m.check(ctx, name, false); err != nil {
+		log.Printf("restore check %s: %v", name, err)
+	}
 	return name, nil
 }
 
@@ -254,7 +283,7 @@ func (m *Manager) List() ([]Snapshot, error) {
 	for _, n := range m.names() {
 		onDisk[n] = true
 	}
-	rows, err := m.DB.Query(`SELECT name,started_at,COALESCE(finished_at,0),status,files,copied,linked,bytes,COALESCE(error,'')
+	rows, err := m.DB.Query(`SELECT name,started_at,COALESCE(finished_at,0),status,files,copied,linked,bytes,COALESCE(error,''),COALESCE(check_json,'')
 		FROM backups ORDER BY id DESC LIMIT 50`)
 	if err != nil {
 		return nil, err
@@ -264,9 +293,11 @@ func (m *Manager) List() ([]Snapshot, error) {
 	seen := map[string]bool{}
 	for rows.Next() {
 		var s Snapshot
-		if err := rows.Scan(&s.Name, &s.StartedAt, &s.FinishedAt, &s.Status, &s.Files, &s.Copied, &s.Linked, &s.Bytes, &s.Error); err != nil {
+		var check string
+		if err := rows.Scan(&s.Name, &s.StartedAt, &s.FinishedAt, &s.Status, &s.Files, &s.Copied, &s.Linked, &s.Bytes, &s.Error, &check); err != nil {
 			return nil, err
 		}
+		s.Check = parseCheck(check)
 		s.OnDisk = onDisk[s.Name]
 		seen[s.Name] = true
 		out = append(out, s)
@@ -278,6 +309,13 @@ func (m *Manager) List() ([]Snapshot, error) {
 			out = append(out, Snapshot{Name: n, StartedAt: t.Unix(), Status: "ok", OnDisk: true})
 		}
 	}
+	m.mu.Lock()
+	for i := range out {
+		if c := m.checks[out[i].Name]; c != nil {
+			out[i].Check = c
+		}
+	}
+	m.mu.Unlock()
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name > out[j].Name })
 	return out, rows.Err()
 }

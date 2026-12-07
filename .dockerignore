@@ -5,3 +5,4 @@ backups
 rclone
 *.md
 docker-compose.yml
+tailscale

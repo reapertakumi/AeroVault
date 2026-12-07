@@ -18,13 +18,44 @@ services:
       AV_TLS_HOSTS: "raspberrypi.local,192.168.1.50"  # names/IPs you open AeroVault with, put in the HTTPS certificate
       AV_HTTPS_REDIRECT: "false"  # "true" sends every http:// visit to https://
       AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
-      AV_TRUST_PROXY: "false"     # set "true" behind a reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
+      AV_TRUST_PROXY: "true"      # believe X-Forwarded-* from proxies on this machine/LAN (Tailscale, Cloudflare Tunnel, Caddy)
       GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit
     mem_limit: 256m
     cpus: 2.0
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+
+  # Optional: reach AeroVault from anywhere, privately, at https://aerovault.<your-tailnet>.ts.net
+  # with a real certificate and nothing opened on your router. See README → Access from outside.
+  #   docker compose --profile tailscale up -d && docker compose logs tailscale   (open the sign-in link)
+  tailscale:
+    image: tailscale/tailscale:latest
+    profiles: ["tailscale"]
+    hostname: aerovault
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: aerovault
+      TS_AUTHKEY: ${TS_AUTHKEY:-}       # optional: put TS_AUTHKEY=tskey-... in .env to skip the sign-in link
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"              # no extra privileges needed
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    mem_limit: 128m
+
+  # Optional: a public address on your own domain through Cloudflare Tunnel. Put
+  # CF_TUNNEL_TOKEN=... in .env, point the tunnel's public hostname at http://aerovault:8080.
+  #   docker compose --profile cloudflare up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:-}
+    mem_limit: 128m
 
   # Optional: push backups off the Pi with rclone (S3, B2, Google Drive, ...).
   # 1. put an rclone.conf with a remote named "remote" in ./rclone/

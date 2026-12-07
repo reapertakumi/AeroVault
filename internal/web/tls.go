@@ -138,7 +138,9 @@ func (s *Server) handleCert(w http.ResponseWriter, r *http.Request) {
 // check keeps working over HTTP.
 func (s *Server) redirectHTTPS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
+		// /healthz keeps working over HTTP; a proxy (Tailscale, Cloudflare,
+		// Caddy) already did HTTPS for the visitor.
+		if r.URL.Path == "/healthz" || s.viaProxy(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

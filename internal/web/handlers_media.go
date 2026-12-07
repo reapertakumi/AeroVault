@@ -180,22 +180,42 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSearch finds files and folders whose name contains ?q= (any case).
+// handleSearch: q (words), type, from/to (unix seconds), min/max (bytes),
+// in (folder), content=1 (look inside documents), sort.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	if q == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"items": []found{}})
+	root, ok := s.userRoot(w, r)
+	if !ok {
 		return
 	}
-	out := []found{}
-	if !s.walkUser(w, r, func(f found) bool {
-		if strings.Contains(strings.ToLower(f.Name), q) {
-			out = append(out, f)
+	v := r.URL.Query()
+	num := func(k string) int64 { n, _ := strconv.ParseInt(v.Get(k), 10, 64); return max(n, 0) }
+	o := files.SearchOptions{
+		Query: v.Get("q"), Type: v.Get("type"), From: num("from"), To: num("to"),
+		MinSize: num("min"), MaxSize: num("max"), In: v.Get("in"), Content: v.Get("content") == "1", Sort: v.Get("sort"),
+	}
+	if o.In == "" {
+		o.In = "/"
+	}
+	res, err := s.Files.Search(r.Context(), root, o)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	type item struct {
+		files.Hit
+		Kind string `json:"kind,omitempty"`
+	}
+	items := make([]item, len(res.Hits))
+	for i, h := range res.Hits {
+		items[i] = item{Hit: h}
+		if !h.IsDir {
+			items[i].Kind = thumbs.Kind(h.Name)
 		}
-		return len(out) < 500
-	}) {
-		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "truncated": len(out) >= 500})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "total": res.Total, "truncated": res.Truncated,
+		"contentPartial": res.ContentPartial, "contentScanned": res.ContentScanned, "contentKinds": files.SearchContentKinds,
+	})
 }
 
 // setMTime applies the browser's File.lastModified (?mtime=, in ms) so photos

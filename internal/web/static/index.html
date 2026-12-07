@@ -45,6 +45,7 @@
       <label class="search">
         <svg class="ic"><use href="/assets/icons.svg#i-search"/></svg>
         <input id="search" type="search" placeholder="Search all your files" autocomplete="off">
+        <button type="button" class="sf-open" id="sf-open" title="Search with filters"><svg class="ic"><use href="/assets/icons.svg#i-sliders-horizontal"/></svg></button>
       </label>
       <div class="spacer"></div>
       <button class="btn" id="btn-mkdir" title="New folder"><svg class="ic"><use href="/assets/icons.svg#i-folder-plus"/></svg><span class="hide-sm">New folder</span></button>
@@ -85,9 +86,31 @@
 
       <!-- Search results -->
       <section id="view-search" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted">Search</div><h1 id="search-title"></h1></div></div>
+        <div class="headrow"><div><div class="crumbs muted" id="search-count">Search</div><h1 id="search-title"></h1></div></div>
+        <div class="filters" id="filters">
+          <label class="chip" id="sfc-type"><svg class="ic"><use href="/assets/icons.svg#i-files"/></svg><select id="sf-type" aria-label="Type">
+            <option value="">All types</option><option value="folders">Folders</option><option value="photos">Photos</option><option value="videos">Videos</option>
+            <option value="music">Music</option><option value="documents">Documents</option><option value="archives">Archives</option><option value="other">Other</option>
+          </select></label>
+          <label class="chip" id="sfc-date"><svg class="ic"><use href="/assets/icons.svg#i-calendar"/></svg><select id="sf-date" aria-label="Modified">
+            <option value="">Any time</option><option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+            <option value="year">This year</option><option value="lastyear">Last year</option><option value="older">Older than a year</option>
+          </select></label>
+          <label class="chip" id="sfc-size"><svg class="ic"><use href="/assets/icons.svg#i-ruler"/></svg><select id="sf-size" aria-label="Size">
+            <option value="">Any size</option><option value="s">Under 1 MB</option><option value="m">1 – 100 MB</option><option value="l">100 MB – 1 GB</option><option value="xl">Over 1 GB</option>
+          </select></label>
+          <label class="chip" id="sfc-in"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg><select id="sf-in" aria-label="Where">
+            <option value="/">Everywhere</option>
+          </select></label>
+          <button type="button" class="chip toggle" id="sf-content" aria-pressed="false"><svg class="ic"><use href="/assets/icons.svg#i-file-search"/></svg><span>Inside documents</span></button>
+          <label class="chip" id="sfc-sort"><svg class="ic"><use href="/assets/icons.svg#i-arrow-down-up"/></svg><select id="sf-sort" aria-label="Sort">
+            <option value="">Best match</option><option value="date">Newest</option><option value="name">Name</option><option value="size">Largest</option>
+          </select></label>
+          <button type="button" class="link hidden" id="sf-clear">Clear filters</button>
+        </div>
+        <p class="muted small hidden" id="search-note"></p>
         <div id="search-items" class="list"></div>
-        <div class="empty hidden" id="search-empty"><h3>Nothing found</h3><p class="muted">Try a shorter or different name.</p></div>
+        <div class="empty hidden" id="search-empty"><h3>Nothing found</h3><p class="muted" id="search-empty-hint">Try a shorter or different name.</p></div>
       </section>
 
       <!-- Photos -->
@@ -242,6 +265,38 @@
           <div class="hl-grid" id="hl-grid"></div>
           <div class="hl-foot muted small" id="hl-foot"></div>
         </div>
+        <div class="card" id="remote">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-globe"/></svg>Access from outside</h3>
+            <div class="spacer"></div>
+            <button class="btn primary" id="rc-run"><svg class="ic"><use href="/assets/icons.svg#i-shield-check"/></svg><span>Run check</span></button>
+          </div>
+          <p class="muted small">Checks how you reached AeroVault right now and measures the speed from where you are. To test from outside, turn off Wi-Fi on your phone, open your Tailscale or Cloudflare address, and run it there.</p>
+          <div id="rc-out" class="hidden">
+            <div id="rc-list"></div>
+            <div class="rc-speed" id="rc-speed"></div>
+          </div>
+          <details class="guide">
+            <summary><svg class="ic"><use href="/assets/icons.svg#i-shield-check"/></svg>Tailscale <span class="pill admin">recommended</span><span class="muted small">private, nothing opened on your router</span></summary>
+            <ol>
+              <li>Make a free account at <b>tailscale.com</b> and install the Tailscale app on your phone and computers.</li>
+              <li>In the Tailscale admin console → <b>DNS</b>, turn on <b>MagicDNS</b> and <b>HTTPS Certificates</b>.</li>
+              <li>On the Pi, in the AeroVault folder, set <code>AV_TRUST_PROXY: "true"</code> in docker-compose.yml, then run<pre>docker compose --profile tailscale up -d
+docker compose logs tailscale</pre>and open the sign-in link it prints (or put <code>TS_AUTHKEY=…</code> in a <code>.env</code> file first).</li>
+              <li>On your phone with Wi-Fi off, open <code>https://aerovault.&lt;your-tailnet&gt;.ts.net</code> and run this check. WebDAV works at the same address plus <code>/dav/</code>.</li>
+            </ol>
+          </details>
+          <details class="guide">
+            <summary><svg class="ic"><use href="/assets/icons.svg#i-cloud"/></svg>Cloudflare Tunnel<span class="muted small">a public address on your own domain</span></summary>
+            <ol>
+              <li>Your domain must use Cloudflare. In the Cloudflare dashboard → <b>Zero Trust → Networks → Tunnels</b>, create a tunnel (cloudflared) and copy its token.</li>
+              <li>Add a public hostname, e.g. <code>cloud.example.com</code>, with service <b>HTTP</b> → <code>aerovault:8080</code>.</li>
+              <li>On the Pi, put <code>CF_TUNNEL_TOKEN=…</code> in a <code>.env</code> file next to docker-compose.yml, set <code>AV_TRUST_PROXY: "true"</code>, and run<pre>docker compose --profile cloudflare up -d</pre></li>
+              <li>Recommended: <b>Zero Trust → Access → Applications</b>, add one for that hostname so only your email addresses get to the sign-in page.</li>
+            </ol>
+          </details>
+          <p class="muted small rc-never"><svg class="ic"><use href="/assets/icons.svg#i-triangle-alert"/></svg>Don't forward ports 8080 or 9999 on your router: that puts the Pi in front of every scanner on the internet.</p>
+        </div>
         <div class="card">
           <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Users</h3></div>
           <table class="tbl">
@@ -264,8 +319,9 @@
             <button class="btn primary" id="btn-backup"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Backup now</span></button>
           </div>
           <p class="muted small" id="backup-info"></p>
+          <div id="backup-check" class="alert hidden"></div>
           <table class="tbl">
-            <thead><tr><th>Snapshot</th><th>Status</th><th class="num hide-sm">Files</th><th class="num hide-sm">New data</th><th></th></tr></thead>
+            <thead><tr><th>Snapshot</th><th class="hide-sm">Status</th><th>Restore check</th><th class="num hide-sm">Files</th><th class="num hide-sm">New data</th><th></th></tr></thead>
             <tbody id="backups"></tbody>
           </table>
         </div>

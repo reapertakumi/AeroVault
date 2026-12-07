@@ -24,7 +24,8 @@ const LUCIDE = [
   'film', 'cloud-upload', 'menu', 'monitor', 'smartphone', 'terminal', 'external-link',
   'settings', 'sun', 'moon', 'sun-moon', 'rotate-ccw', 'undo-2', 'palette', 'trash', 'ban',
   'history', 'chart-pie', 'cpu', 'thermometer', 'memory-stick', 'activity', 'clock', 'files', 'eye',
-  'zap', 'triangle-alert', 'circle-check',
+  'zap', 'triangle-alert', 'circle-check', 'shield-alert', 'gauge', 'sliders-horizontal', 'file-search',
+  'wifi', 'router', 'calendar', 'ruler', 'arrow-up', 'arrow-down',
   // folder icons the user can pick ("Color & icon…")
   'image', 'music', 'file-text', 'code', 'briefcase', 'heart', 'star', 'book-open', 'gamepad-2',
   'camera', 'graduation-cap', 'plane', 'wallet', 'lock', 'package', 'car', 'dumbbell',

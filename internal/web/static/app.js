@@ -628,35 +628,117 @@
   // ---------- search ----------
   let searchTimer;
   let searchSeq = 0;
+  let searchFrom = '/'; // folder the search was started from
+  const sf = { type: '', date: '', size: '', in: '/', sort: '', content: false };
+  const filtersOn = () => !!(sf.type || sf.date || sf.size || sf.in !== '/' || sf.content);
   $('search').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     const v = e.target.value.trim();
-    if (!v) { if (view === 'search') route(); return; }
-    searchTimer = setTimeout(() => runSearch(v), 250);
+    if (!v && !filtersOn()) { if (view === 'search') route(); return; }
+    searchTimer = setTimeout(() => runSearch(v, true), 250);
   });
   $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); if (view === 'search') route(); } });
-  async function runSearch(v) {
-    if (!v.trim()) return;
+  $('sf-open').onclick = (e) => { e.preventDefault(); runSearch($('search').value.trim(), true); };
+  for (const k of ['type', 'date', 'size', 'in', 'sort']) {
+    $('sf-' + k).onchange = (e) => { sf[k] = e.target.value; runSearch($('search').value.trim(), true); };
+  }
+  $('sf-content').onclick = () => { sf.content = !sf.content; runSearch($('search').value.trim(), true); };
+  $('sf-clear').onclick = () => { Object.assign(sf, { type: '', date: '', size: '', in: '/', content: false }); runSearch($('search').value.trim(), true); };
+
+  function dateRange(v) {
+    const now = new Date();
+    const day = 86400;
+    const t = Math.floor(now / 1000);
+    const jan1 = (y) => Math.floor(new Date(y, 0, 1) / 1000);
+    switch (v) {
+      case 'today': return { from: Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000) };
+      case '7': return { from: t - 7 * day };
+      case '30': return { from: t - 30 * day };
+      case 'year': return { from: jan1(now.getFullYear()) };
+      case 'lastyear': return { from: jan1(now.getFullYear() - 1), to: jan1(now.getFullYear()) };
+      case 'older': return { to: t - 365 * day };
+    }
+    return {};
+  }
+  const SIZES = { s: { max: (1 << 20) - 1 }, m: { min: 1 << 20, max: 100 << 20 }, l: { min: 100 << 20, max: 1 << 30 }, xl: { min: 1 << 30 } };
+  const TYPE_TITLE = { folders: 'Folders', photos: 'Photos', videos: 'Videos', music: 'Music', documents: 'Documents', archives: 'Archives', other: 'Other files' };
+
+  function renderFilters() {
+    const inSel = $('sf-in');
+    const opts = [['/', 'Everywhere']];
+    if (searchFrom !== '/') opts.push([searchFrom, 'In "' + base(searchFrom) + '"']);
+    if (sf.in !== '/' && sf.in !== searchFrom) opts.push([sf.in, 'In "' + base(sf.in) + '"']);
+    inSel.replaceChildren(...opts.map(([v, l]) => el('option', { value: v }, l)));
+    $('sfc-in').classList.toggle('hidden', opts.length < 2);
+    for (const k of ['type', 'date', 'size', 'in', 'sort']) {
+      $('sf-' + k).value = sf[k];
+      $('sfc-' + k).classList.toggle('on', k === 'in' ? sf.in !== '/' : !!sf[k]);
+    }
+    $('sf-content').classList.toggle('on', sf.content);
+    $('sf-content').setAttribute('aria-pressed', String(sf.content));
+    $('sf-clear').classList.toggle('hidden', !filtersOn());
+  }
+
+  async function runSearch(v, fresh) {
+    v = (v || '').trim();
     const seq = ++searchSeq;
     if (view !== 'search') {
+      if (view === 'files') searchFrom = cwd;
+      else searchFrom = '/';
       view = 'search';
       for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== 'search');
+      document.querySelectorAll('#nav a').forEach((a) => a.classList.remove('active'));
       updateSelbar();
     }
-    $('search-title').textContent = `“${v}”`;
+    renderFilters();
+    $('search-title').textContent = v ? `“${v}”` : (TYPE_TITLE[sf.type] || 'All files');
+    document.title = (v || 'Search') + ' · AeroVault';
+    if (!v && !filtersOn()) {
+      $('search-count').textContent = 'Search';
+      $('search-items').classList.add('hidden');
+      $('search-note').classList.add('hidden');
+      $('search-empty').classList.remove('hidden');
+      $('search-empty').querySelector('h3').textContent = 'Type a name or pick a filter';
+      $('search-empty-hint').textContent = 'Every word you type must match, in any order. Accents and capitals are ignored.';
+      return;
+    }
+    const params = new URLSearchParams({ q: v });
+    if (sf.type) params.set('type', sf.type);
+    const dr = dateRange(sf.date);
+    if (dr.from) params.set('from', dr.from);
+    if (dr.to) params.set('to', dr.to);
+    const sz = SIZES[sf.size] || {};
+    if (sz.min) params.set('min', sz.min);
+    if (sz.max) params.set('max', sz.max);
+    if (sf.in !== '/') params.set('in', sf.in);
+    if (sf.content && v) params.set('content', '1');
+    if (sf.sort) params.set('sort', sf.sort);
+    if (fresh) $('search-count').textContent = sf.content && v ? 'Searching inside documents…' : 'Searching…';
     let d;
-    try { d = await api('GET', '/api/search?q=' + q(v)); } catch (e) { return toast(e.message, true); }
+    try { d = await api('GET', '/api/search?' + params); } catch (e) { return toast(e.message, true); }
     if (seq !== searchSeq) return;
+    const n = d.total;
+    $('search-count').textContent = n ? `${n.toLocaleString()} result${n === 1 ? '' : 's'}` + (d.truncated ? ` · showing the first ${d.items.length}` : '') : 'Search';
+    const note = $('search-note');
+    note.classList.toggle('hidden', !(sf.content && (d.contentPartial || !v)));
+    note.textContent = !v ? 'Type some words to search inside documents.'
+      : `Stopped looking inside documents after ${d.contentScanned.toLocaleString()} files to keep the Pi responsive. Narrow the search with a folder, type or date to look further.`;
     const box = $('search-items');
     box.className = 'list search';
     $('search-empty').classList.toggle('hidden', d.items.length > 0);
+    $('search-empty').querySelector('h3').textContent = 'Nothing found';
+    $('search-empty-hint').textContent = filtersOn() ? 'Try removing a filter.'
+      : sf.content || !v ? 'Try a shorter or different word.' : `Try fewer words, or turn on “Inside documents” to look inside ${d.contentKinds}.`;
     box.classList.toggle('hidden', !d.items.length);
+    const words = v ? foldText(v).split(/\s+/).filter(Boolean) : [];
     const files = d.items.filter((x) => !x.isDir);
     box.replaceChildren(...d.items.map((f) => {
       const mini = el('div', { class: 'mini' }, iconFor(f.name, f.isDir));
       if (!f.isDir) addPreview(mini, f, f.path);
+      const where = el('div', { class: 'path' }, f.match === 'folder' ? highlight(parent(f.path), words) : parent(f.path));
       const r = el('div', { class: 'row' }, mini,
-        el('div', { class: 'grow' }, el('div', { class: 'name' }, f.name), el('div', { class: 'path' }, parent(f.path))),
+        el('div', { class: 'grow' }, el('div', { class: 'name' }, f.match === 'name' ? highlight(f.name, words) : f.name), where,
+          f.snippet ? el('div', { class: 'snip' }, highlight(f.snippet, words)) : null),
         el('div', { class: 'c' }, f.isDir ? 'Folder' : fmtSize(f.size)),
         el('div', { class: 'c date' }, fmtDate(f.mtime)));
       r.onclick = () => {
@@ -672,6 +754,43 @@
       };
       return r;
     }));
+  }
+
+  // foldText lower-cases and strips accents one character for one, so that
+  // positions match the original text (as the server does).
+  function foldChar(c) {
+    const f = c.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    return [...f].length === 1 ? f : c;
+  }
+  function foldText(s) { return [...s].map(foldChar).join(''); }
+  function highlight(text, words) {
+    if (!words.length) return text;
+    const chars = [...text];
+    const folded = chars.map(foldChar);
+    const mark = new Array(chars.length).fill(false);
+    const hay = folded.join('');
+    // map positions in hay (UTF-16) back to char indexes
+    const idx = [];
+    folded.forEach((f, i) => { for (let k = 0; k < f.length; k++) idx.push(i); });
+    for (const w of words) {
+      let at = hay.indexOf(w);
+      while (at >= 0) {
+        for (let k = at; k < at + w.length && k < idx.length; k++) mark[idx[k]] = true;
+        at = hay.indexOf(w, at + w.length);
+      }
+    }
+    const out = [];
+    let i = 0;
+    while (i < chars.length) {
+      let j = i;
+      while (j < chars.length && mark[j] === mark[i]) j++;
+      const part = chars.slice(i, j).join('');
+      out.push(mark[i] ? el('mark', {}, part) : document.createTextNode(part));
+      i = j;
+    }
+    const span = el('span', {});
+    span.append(...out);
+    return span;
   }
 
   // ---------- video posters (captured in the browser, cached by the server) ----------
@@ -1209,6 +1328,71 @@
     if (sub) t.append(el('div', { class: 'hl-s', title: sub }, sub));
     return t;
   }
+  // ---------- admin: access from outside ----------
+  $('rc-run').onclick = runRemoteCheck;
+  async function runRemoteCheck() {
+    const btn = $('rc-run');
+    btn.disabled = true;
+    const label = btn.querySelector('span');
+    label.textContent = 'Checking…';
+    $('rc-out').classList.remove('hidden');
+    const speed = $('rc-speed');
+    const tiles = {
+      ping: hlTile('activity', 'Response', '…', '', 'to the Pi'),
+      down: hlTile('arrow-down', 'Download', '…', '', 'from the Pi'),
+      up: hlTile('arrow-up', 'Upload', '…', '', 'to the Pi'),
+    };
+    speed.replaceChildren(tiles.ping, tiles.down, tiles.up);
+    const setTile = (t, v, unit) => { t.querySelector('.hl-v').replaceChildren(v, unit ? el('small', {}, unit) : ''); };
+    try {
+      const d = await api('GET', '/api/admin/remote-check');
+      const ICON = { ok: 'circle-check', info: 'info', warn: 'triangle-alert', bad: 'shield-alert' };
+      $('rc-list').replaceChildren(...d.checks.map((c) => el('div', { class: 'alert ' + c.level }, icon(ICON[c.level]),
+        el('div', {}, el('b', {}, c.title), c.detail ? el('div', { class: 'small' }, c.detail) : null))));
+      // response time: best of 5 tiny requests
+      let best = Infinity;
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        await fetch('/api/admin/speedtest?bytes=0', { cache: 'no-store' });
+        best = Math.min(best, performance.now() - t0);
+      }
+      setTile(tiles.ping, String(Math.round(best)), 'ms');
+      const mbit = (bytes, ms) => (bytes * 8 / 1e6) / (ms / 1000);
+      const fmtMbit = (v) => (v >= 100 ? Math.round(v) : v.toFixed(1));
+      // download: grow until a run takes at least ~1.5 s (max 64 MB)
+      let size = 2 << 20, down = 0;
+      for (;;) {
+        const t0 = performance.now();
+        const r = await fetch('/api/admin/speedtest?bytes=' + size, { cache: 'no-store' });
+        const n = (await r.arrayBuffer()).byteLength;
+        const ms = performance.now() - t0;
+        down = mbit(n, ms);
+        if (ms > 1500 || size >= 64 << 20) break;
+        size = Math.min(64 << 20, size * 4);
+      }
+      setTile(tiles.down, fmtMbit(down), 'Mbit/s');
+      // upload the same way
+      const chunk = new Uint8Array(1 << 20);
+      for (let o = 0; o < chunk.length; o += 65536) crypto.getRandomValues(chunk.subarray(o, o + 65536));
+      size = 2 << 20;
+      let upv = 0;
+      for (;;) {
+        const blob = new Blob(Array.from({ length: size >> 20 }, () => chunk));
+        const t0 = performance.now();
+        await fetch('/api/admin/speedtest', { method: 'POST', headers: { 'X-AV': '1' }, body: blob });
+        const ms = performance.now() - t0;
+        upv = mbit(blob.size, ms);
+        if (ms > 1500 || size >= 64 << 20) break;
+        size = Math.min(64 << 20, size * 4);
+      }
+      setTile(tiles.up, fmtMbit(upv), 'Mbit/s');
+      tiles.down.querySelector('.hl-s').textContent = `${fmtSize(Math.round(down / 8 * 1e6))}/s`;
+      tiles.up.querySelector('.hl-s').textContent = `${fmtSize(Math.round(upv / 8 * 1e6))}/s`;
+    } catch (e) { toast(e.message || 'Check failed', true); }
+    btn.disabled = false;
+    label.textContent = 'Run again';
+  }
+
   async function loadHealth() {
     clearTimeout(hlTimer);
     let d;
@@ -1554,20 +1738,55 @@
     let d;
     try { d = await api('GET', '/api/admin/backups'); } catch (e) { return toast(e.message, true); }
     $('backup-info').textContent = (d.schedule === 'off' ? 'Scheduled backups are off.' : `Runs daily at ${d.schedule}.`) +
-      ` Keeps the last ${d.keep} snapshots. Unchanged files are hard-linked, so every snapshot is a full copy that only stores what changed.`;
+      ` Keeps the last ${d.keep} snapshots. Unchanged files are hard-linked, so every snapshot is a full copy that only stores what changed.` +
+      ' After each backup AeroVault test-restores it: the database is opened like a restore would, and files are read back and compared with yours.';
     $('btn-backup').disabled = d.running;
-    $('btn-backup').querySelector('span').textContent = d.running ? 'Backup running…' : 'Backup now';
+    $('btn-backup').querySelector('span').textContent = d.phase === 'checking' ? 'Checking backup…' : d.running ? 'Backup running…' : 'Backup now';
     $('btn-backup-latest').classList.toggle('hidden', !d.snapshots.some((s) => s.onDisk));
+    const checkPill = (c) => !c ? el('span', { class: 'muted small' }, '—')
+      : el('span', { class: 'pill ' + (c.ok ? 'ok' : 'failed'), title: checkText(c) }, c.ok ? (c.full ? 'Verified (full)' : 'Verified') : 'Problem');
     $('backups').replaceChildren(...d.snapshots.map((s) => el('tr', {},
       el('td', {}, s.name),
-      el('td', {}, el('span', { class: 'pill ' + s.status, title: s.error || '' }, s.status), s.onDisk ? null : el('span', { class: 'muted small' }, ' pruned')),
+      el('td', { class: 'hide-sm' }, el('span', { class: 'pill ' + s.status, title: s.error || '' }, s.status), s.onDisk ? null : el('span', { class: 'muted small' }, ' pruned')),
+      el('td', {}, s.status !== 'ok' ? el('span', { class: 'pill ' + s.status, title: s.error || '' }, s.status === 'failed' ? 'Backup failed' : s.status)
+        : s.onDisk ? checkPill(s.check) : el('span', { class: 'muted small' }, 'pruned')),
       el('td', { class: 'num muted hide-sm' }, s.files ? `${s.files} (${s.linked} linked)` : '—'),
       el('td', { class: 'num muted hide-sm' }, s.status === 'ok' ? fmtSize(s.bytes) : '—'),
-      el('td', { class: 'acts' }, s.onDisk
-        ? el('a', { class: 'icon-btn', href: `/api/admin/backups/${s.name}/download`, title: 'Download .tar.zst' }, icon('download'))
-        : null))));
+      el('td', { class: 'acts' }, s.onDisk ? el('div', { class: 'btnrow' },
+        el('button', { class: 'icon-btn', title: 'Test restore', disabled: d.running, onclick: (e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu(r.right - 230, r.bottom + 4, [
+            { icon: 'shield-check', label: 'Quick check', run: () => startCheck(s.name, false) },
+            { icon: 'file-search', label: 'Full check (reads every file)', run: () => startCheck(s.name, true) },
+          ]);
+        } }, icon('shield-check')),
+        el('a', { class: 'icon-btn', href: `/api/admin/backups/${s.name}/download`, title: 'Download .tar.zst' }, icon('download'))) : null))));
+    const latest = d.snapshots.find((s) => s.onDisk && s.check);
+    const box = $('backup-check');
+    box.classList.toggle('hidden', !latest && d.phase !== 'checking');
+    if (d.phase === 'checking') {
+      box.className = 'alert';
+      box.replaceChildren(icon('shield-check'), el('span', {}, 'Test-restoring the backup: opening the database and reading files back…'));
+    } else if (latest) {
+      const c = latest.check;
+      box.className = 'alert ' + (c.ok ? 'ok' : 'bad');
+      box.replaceChildren(icon(c.ok ? 'shield-check' : 'shield-alert'), el('div', {},
+        el('div', {}, el('b', {}, c.ok ? 'Latest backup restores correctly' : 'The latest backup has problems'), ` · ${latest.name}, checked ${fmtDate(c.at)}`),
+        el('div', { class: 'small' }, checkText(c)),
+        ...(c.problems || []).slice(0, 5).map((p) => el('div', { class: 'small' }, '• ' + p))));
+    }
     clearTimeout(backupPoll);
     if (d.running && view === 'admin') backupPoll = setTimeout(loadBackups, 2000);
+  }
+  function checkText(c) {
+    const db = c.db === 'ok' ? `Database OK (${c.users} account${c.users === 1 ? '' : 's'})` : 'Database: ' + c.db;
+    const files = `${c.read.toLocaleString()} of ${c.files.toLocaleString()} files read back (${fmtSize(c.bytes)})`;
+    const cmp = c.compared ? `, ${c.compared.toLocaleString()} identical to your files` : '';
+    return `${db}. ${files}${cmp}. ${c.seconds < 1 ? '<1' : Math.round(c.seconds)} s.`;
+  }
+  async function startCheck(name, full) {
+    try { await api('POST', `/api/admin/backups/${name}/check${full ? '?full=1' : ''}`); toast(full ? 'Full check started' : 'Check started'); loadBackups(); }
+    catch (e) { toast(e.message, true); }
   }
   $('btn-backup').onclick = async () => {
     try { await api('POST', '/api/admin/backups'); toast('Backup started'); setTimeout(loadBackups, 500); }

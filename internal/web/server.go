@@ -116,6 +116,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/admin/backups", ad(s.handleBackups))
 	mux.Handle("POST /api/admin/backups", ad(s.handleBackupNow))
 	mux.Handle("GET /api/admin/backups/{name}/download", ad(s.handleBackupDownload))
+	mux.Handle("POST /api/admin/backups/{name}/check", ad(s.handleBackupCheck))
+	mux.Handle("GET /api/admin/remote-check", ad(s.handleRemoteCheck))
+	mux.Handle("GET /api/admin/speedtest", ad(s.handleSpeedDown))
+	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))
 
 	// WebDAV (all methods)
 	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP})
@@ -188,7 +192,7 @@ func (s *Server) csrf(h http.Handler) http.Handler {
 				if i >= 0 {
 					host = o[i+3:]
 				}
-				fwd := s.Cfg.TrustProxy && host != "" && host == r.Header.Get("X-Forwarded-Host")
+				fwd := s.fromTrustedProxy(r) && host != "" && host == r.Header.Get("X-Forwarded-Host")
 				if host != r.Host && !fwd {
 					jsonErr(w, http.StatusForbidden, "cross-origin request refused")
 					return
@@ -228,13 +232,26 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// clientIP is the visitor's address. Behind a trusted proxy (AV_TRUST_PROXY,
+// and only when the proxy itself connects from a private address, so nobody
+// on the internet can fake it) it comes from Cf-Connecting-Ip or the last
+// X-Forwarded-For entry, which is the one the proxy added.
 func (s *Server) clientIP(r *http.Request) string {
-	if s.Cfg.TrustProxy {
+	if s.fromTrustedProxy(r) {
+		if ip := strings.TrimSpace(r.Header.Get("Cf-Connecting-Ip")); net.ParseIP(ip) != nil {
+			return ip
+		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			ip, _, _ := strings.Cut(xff, ",")
-			return strings.TrimSpace(ip)
+			parts := strings.Split(xff, ",")
+			if ip := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(ip) != nil {
+				return ip
+			}
 		}
 	}
+	return peerIP(r)
+}
+
+func peerIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -242,8 +259,28 @@ func (s *Server) clientIP(r *http.Request) string {
 	return host
 }
 
+// fromTrustedProxy: forwarded headers are believed only with AV_TRUST_PROXY
+// and only from a proxy on this machine or the local network (Docker,
+// Tailscale, cloudflared, Caddy...).
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	return s.Cfg.TrustProxy && isLocalIP(net.ParseIP(peerIP(r)))
+}
+
+// viaProxy: the request was forwarded by a trusted proxy.
+func (s *Server) viaProxy(r *http.Request) bool {
+	return s.fromTrustedProxy(r) && (r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("Cf-Connecting-Ip") != "")
+}
+
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// isLocalIP: loopback, private (RFC 1918 / ULA), link-local, or the
+// 100.64.0.0/10 range Tailscale uses.
+func isLocalIP(ip net.IP) bool {
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip))
+}
+
 func (s *Server) secure(r *http.Request) bool {
-	return s.Cfg.SecureCookie || r.TLS != nil || (s.Cfg.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https")
+	return s.Cfg.SecureCookie || r.TLS != nil || (s.fromTrustedProxy(r) && r.Header.Get("X-Forwarded-Proto") == "https")
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

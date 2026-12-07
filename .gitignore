@@ -4,3 +4,4 @@
 /aerovault
 *.exe
 .env
+/tailscale/state/

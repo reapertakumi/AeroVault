@@ -76,6 +76,8 @@ var migrations = []string{
 		created_at INTEGER NOT NULL
 	);
 	CREATE INDEX versions_path ON versions(user_id, path, created_at);`,
+	// v4: result of the restore check run on each backup
+	`ALTER TABLE backups ADD COLUMN check_json TEXT;`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

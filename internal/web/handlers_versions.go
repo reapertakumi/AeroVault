@@ -213,6 +213,19 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	} else if s.Cfg.BackupTime != "off" {
 		warns = append(warns, warn{"warn", "No backup has run yet"})
 	}
+	// The newest snapshot that was checked must have passed.
+	for _, sn := range snaps {
+		if sn.OnDisk && sn.Check != nil {
+			if !sn.Check.OK {
+				why := sn.Check.DB
+				if why == "ok" && len(sn.Check.Problems) > 0 {
+					why = sn.Check.Problems[0]
+				}
+				warns = append(warns, warn{"bad", "Backup " + sn.Name + " failed its restore check: " + why})
+			}
+			break
+		}
+	}
 	users, _ := s.Store.ListUsers()
 	var used int64
 	for _, u := range users {

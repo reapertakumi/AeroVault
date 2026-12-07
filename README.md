@@ -2,7 +2,7 @@
 
 A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, Docker Compose.
 
-- Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select, search across all folders
+- Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select
 - **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
 - Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; 4 files at once, automatic retry, original file dates kept
@@ -15,7 +15,9 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Settings**: dark, light or system theme and an accent colour, saved to your account
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
-- Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive
+- **Search** across all folders: every word must match in any order, accents and capitals ignored, matches in folder names count; filter by type, date, size and folder, and optionally search **inside documents** (text, Markdown, CSV, code, Word, Excel, PowerPoint, OpenDocument)
+- Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive. Every backup is **test-restored** automatically
+- **Access from outside** safely with Tailscale or Cloudflare Tunnel (ready-made in `docker-compose.yml`), and a built-in check with speed test to confirm it works from your phone
 - About 15 MB image, about 20–30 MB RAM idle
 
 Every push to GitHub is tested. Images for `linux/arm64` are published to `ghcr.io/reapertakumi/aerovault` as `:latest` (from `main`) and `:experimental` (from the `experimental` branch), plus `:X.Y.Z` for `vX.Y.Z` tags. To try experimental builds, use `image: ghcr.io/reapertakumi/aerovault:experimental` in `docker-compose.yml`.
@@ -54,7 +56,7 @@ docker compose pull && docker compose up -d
 | `AV_BACKUP_TIME` | `03:00` | Daily snapshot time (uses `TZ`), or `off` |
 | `AV_BACKUP_KEEP` | `7` | Snapshots kept |
 | `AV_SECURE_COOKIE` | `false` | Force the `Secure` cookie flag (use with HTTPS) |
-| `AV_TRUST_PROXY` | `false` | Trust `X-Forwarded-For/Proto/Host` from a reverse proxy |
+| `AV_TRUST_PROXY` | `false` (`true` in docker-compose.yml) | Trust `X-Forwarded-For/Proto/Host` and `Cf-Connecting-Ip` from a reverse proxy. Only believed when the proxy connects from this machine or the local network, so nobody on the internet can fake them |
 | `AV_MAX_CHUNK_MB` | `64` | Max size of one upload chunk request |
 | `AV_HTTPS_ADDR` | `:9999` | HTTPS listen address, or `off` |
 | `AV_HTTPS_PORT` | port of `AV_HTTPS_ADDR` | HTTPS port people use, if Docker maps it to another one |
@@ -62,7 +64,7 @@ docker compose pull && docker compose up -d
 | `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
 | `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
 
-Put AeroVault behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Cloudflare Tunnel) before exposing it to the internet. Then set `AV_SECURE_COOKIE=true` and `AV_TRUST_PROXY=true`, and raise the proxy's body size limit to at least 64 MB.
+Never forward ports 8080/9999 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
 
 ### CLI
 
@@ -73,6 +75,30 @@ docker compose exec aerovault /aerovault backup
 docker compose exec aerovault /aerovault version
 docker compose exec aerovault /aerovault bench    # how fast this Pi makes photo thumbnails
 ```
+
+## Access from outside
+
+Two ready-made options in `docker-compose.yml`, both without opening anything on your router. Both need `AV_TRUST_PROXY: "true"` (the default in the compose file).
+
+**Tailscale (recommended).** Private: only your own devices, signed in to your Tailscale account, can reach it. Real HTTPS certificate, WebDAV works, no upload limits.
+
+1. Make a free account at tailscale.com and install the Tailscale app on your phone and computers.
+2. In the Tailscale admin console → DNS, turn on **MagicDNS** and **HTTPS Certificates**.
+3. On the Pi: `docker compose --profile tailscale up -d`, then `docker compose logs tailscale` and open the sign-in link (or put `TS_AUTHKEY=tskey-…` in a `.env` file next to `docker-compose.yml` first).
+4. Open `https://aerovault.<your-tailnet>.ts.net`. WebDAV is the same address plus `/dav/`.
+
+`tailscale/serve.json` forwards HTTPS to AeroVault and keeps Funnel (public access) off. Tailscale's state is kept in `./tailscale/state/`.
+
+**Cloudflare Tunnel.** A public address on your own domain (the domain must use Cloudflare's DNS).
+
+1. Cloudflare dashboard → Zero Trust → Networks → Tunnels → create a tunnel (cloudflared) and copy the token.
+2. Add a public hostname (e.g. `cloud.example.com`) with service **HTTP** → `aerovault:8080`.
+3. Put `CF_TUNNEL_TOKEN=…` in `.env` and run `docker compose --profile cloudflare up -d`.
+4. Recommended: Zero Trust → Access → Applications → add one for that hostname so only your email addresses reach the sign-in page.
+
+Cloudflare limits each request to 100 MB. The web app uploads in 16 MB pieces, so that works, but WebDAV copies of bigger files fail through Cloudflare: use Tailscale or your home network for those.
+
+**Test it.** Admin → *Access from outside* → **Run check**. Do it on your phone with Wi-Fi off, through your Tailscale or Cloudflare address. It shows how you are connected, whether the connection is encrypted with a trusted certificate, whether AeroVault sees your real address (so wrong-password lockouts hit only you), whether the sign-in cookie is secure, and warns if you reached it through a forwarded router port or Tailscale Funnel. It also measures response time, download and upload speed from where you are.
 
 ## WebDAV
 
@@ -132,6 +158,16 @@ Files that haven't changed since the previous snapshot are **hard links**, so ea
 - **Scheduled:** daily at `AV_BACKUP_TIME`, keeping the last `AV_BACKUP_KEEP`
 - **Manual:** Admin → Backups → *Backup now*. Any snapshot can be downloaded as `.tar.zst`.
 - **Remote (off-site):** put an `rclone.conf` with a remote called `remote` into `./rclone/`, then run `docker compose --profile remote up -d`. Every 6 hours the newest snapshot is mirrored to `remote:aerovault-backups/current`. Files changed or deleted since the last sync are kept under `history/`.
+
+### Restore check
+
+A backup that was never restored is not known to work, so after every backup AeroVault test-restores it:
+
+- the database copy is copied aside and opened exactly as after a restore (including migrations to the current version), then checked with SQLite's `integrity_check` and `foreign_key_check`, and must contain the user accounts;
+- every account that has files must have them in the snapshot;
+- files are read back from the snapshot: everything new in this snapshot first, then a random sample of older files (about 2 GB per check); files that haven't changed since are compared with your live files byte for byte (SHA-256).
+
+The result shows under Admin → Backups (*Verified* or *Problem*), and a failed check is a red warning in Server health. Each snapshot also has a shield button for a quick check or a **full check** that reads every file.
 
 ### Restore
 
