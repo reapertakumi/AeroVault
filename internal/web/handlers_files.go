@@ -112,6 +112,9 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	if abs, err := files.Resolve(root, rel); err == nil {
+		setMTime(r, abs)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"bytes": n})
 }
 
@@ -182,54 +185,84 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleZip streams a folder as an uncompressed zip (fast, low CPU on the Pi).
+// handleZip streams a folder (?path=) or a selection (?p=...&p=...) as an
+// uncompressed zip: fast and nearly free on the Pi's CPU.
 func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
 	root, ok := s.userRoot(w, r)
 	if !ok {
 		return
 	}
-	abs, err := files.Resolve(root, r.URL.Query().Get("path"))
-	if err != nil {
-		fileErr(w, err)
-		return
-	}
-	fi, err := os.Stat(abs)
-	if err != nil || !fi.IsDir() {
-		jsonErr(w, http.StatusBadRequest, "not a folder")
-		return
-	}
-	name := filepath.Base(abs)
-	if abs == filepath.Clean(root) {
-		name = "files"
+	root = filepath.Clean(root)
+	name := ""
+	var picks []string
+	if sel := r.URL.Query()["p"]; len(sel) > 0 {
+		name = "selection"
+		for _, p := range sel {
+			abs, err := files.Resolve(root, p)
+			if err != nil || abs == root {
+				fileErr(w, files.ErrBadPath)
+				return
+			}
+			if _, err := os.Stat(abs); err != nil {
+				fileErr(w, err)
+				return
+			}
+			picks = append(picks, abs)
+		}
+	} else {
+		abs, err := files.Resolve(root, r.URL.Query().Get("path"))
+		if err != nil {
+			fileErr(w, err)
+			return
+		}
+		fi, err := os.Stat(abs)
+		if err != nil || !fi.IsDir() {
+			jsonErr(w, http.StatusBadRequest, "not a folder")
+			return
+		}
+		name = filepath.Base(abs)
+		if abs == root {
+			name = "files"
+		}
+		picks = []string{abs}
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", contentDisposition("attachment", name+".zip"))
 	zw := zip.NewWriter(w)
-	filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(abs, p)
-		hdr, _ := zip.FileInfoHeader(info)
-		hdr.Name = filepath.ToSlash(filepath.Join(name, rel))
-		hdr.Method = zip.Store
-		dst, err := zw.CreateHeader(hdr)
-		if err != nil {
+	defer zw.Close()
+	for _, pick := range picks {
+		base := filepath.Dir(pick)
+		err := filepath.WalkDir(pick, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return nil
+			}
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			rel, _ := filepath.Rel(base, p)
+			hdr, _ := zip.FileInfoHeader(info)
+			hdr.Name = filepath.ToSlash(rel)
+			hdr.Method = zip.Store
+			dst, err := zw.CreateHeader(hdr)
+			if err != nil {
+				return err
+			}
+			f, err := os.Open(p)
+			if err != nil {
+				return nil
+			}
+			_, err = io.Copy(dst, f)
+			f.Close()
 			return err
-		}
-		f, err := os.Open(p)
+		})
 		if err != nil {
-			return nil
+			return
 		}
-		_, err = io.Copy(dst, f)
-		f.Close()
-		return err
-	})
-	zw.Close()
+	}
 }
 
 // ---- chunked uploads ----
@@ -321,6 +354,9 @@ func (s *Server) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
 	if err := s.Uploads.Finish(up, root, r.URL.Query().Get("overwrite") == "1"); err != nil {
 		fileErr(w, err)
 		return
+	}
+	if abs, err := files.Resolve(root, up.Path); err == nil {
+		setMTime(r, abs)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": up.Path, "size": up.Size})
 }

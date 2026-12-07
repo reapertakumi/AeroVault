@@ -2,8 +2,11 @@
 
 A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, Docker Compose.
 
-- Dark, minimal web UI with login, drag-and-drop (files and whole folders), chunked parallel uploads with retry
-- WebDAV at `/dav/` (Windows Explorer, macOS Finder, phones, rclone)
+- Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select, search across all folders
+- **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
+- Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
+- Chunked parallel uploads with retry; uploads keep the file's original date
+- WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
 - Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive
 - About 15 MB image, about 20–30 MB RAM idle
@@ -27,8 +30,6 @@ docker compose pull && docker compose up -d
 ```
 
 Open `http://<pi-ip>:8080`. The first visit asks you to create the admin account.
-
-> The image is on GHCR. If the package is private, either make it public (GitHub → your profile → Packages → aerovault → Package settings → Change visibility) or run `docker login ghcr.io` on the Pi with a token that has `read:packages`.
 
 Update to the newest build:
 
@@ -68,6 +69,14 @@ URL: `http://<pi-ip>:8080/dav/`. Log in with your normal username and password.
 - **macOS Finder:** Go → Connect to Server → the URL
 - **Windows Explorer:** "Map network drive" → the URL. Windows only allows Basic auth over **HTTPS** by default. Either use HTTPS via a reverse proxy, or set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters` and restart the WebClient service.
 - **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
+
+## Thumbnails
+
+Thumbnails and previews are cached in `./data/thumbs/`. They are not part of backups and can be deleted at any time; they are rebuilt on demand. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser (MP4/H.264, WebM; MKV and HEVC depend on the browser).
+
+## Icons
+
+UI icons are [Lucide](https://lucide.dev) (ISC), file and folder icons are [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT), bundled into `internal/web/static/icons.svg` by `scripts/build-icons.mjs`. See `THIRD_PARTY_LICENSES.md`.
 
 ## Backups
 

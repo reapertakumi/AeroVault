@@ -240,6 +240,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("keepFiles") != "1" {
 		s.Files.DeleteUserFiles(id)
 	}
+	s.Thumbs.DeleteUser(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

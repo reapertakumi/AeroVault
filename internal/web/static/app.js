@@ -1,23 +1,51 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  const SPRITE = '/assets/icons.svg';
   const PARALLEL = 3; // concurrent chunk requests per file
+  const FILES_AT_ONCE = 2; // files uploading at the same time
+
   let me = null;
-  let cwd = decodeURIComponent(location.hash.slice(1)) || '/';
+  let view = 'files';
+  let cwd = '/';
+  let entries = [];
+  let shown = []; // entries in display order
+  const selected = new Set(); // full paths
+  let mode = localStorage.getItem('av.mode') || 'grid';
+  let sortBy = localStorage.getItem('av.sort') || 'name';
 
   // ---------- helpers ----------
   function el(tag, attrs = {}, ...kids) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
       if (k === 'class') e.className = v;
       else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-      else e.setAttribute(k, v);
+      else e.setAttribute(k, v === true ? '' : v);
     }
-    for (const k of kids) if (k != null) e.append(k);
+    for (const k of kids) if (k != null && k !== false) e.append(k);
     return e;
   }
+  const NS = 'http://www.w3.org/2000/svg';
+  function svgUse(id, cls) {
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'ic' + (cls ? ' ' + cls : ''));
+    const u = document.createElementNS(NS, 'use');
+    u.setAttribute('href', SPRITE + '#' + id);
+    s.append(u);
+    return s;
+  }
+  const icon = (name, cls) => svgUse('i-' + name, cls); // Lucide line icon
+  const ficon = (name, cls) => svgUse('m-' + name, cls); // Material file icon
+
   const join = (dir, name) => (dir === '/' ? '' : dir) + '/' + name;
-  const q = (p) => encodeURIComponent(p);
+  const parent = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
+  const base = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const q = encodeURIComponent;
+  const ext = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
+  const filesHash = (p) => '#/files' + p.split('/').map(q).join('/');
+  const contentURL = (p, dl) => '/api/files/content?' + (dl ? 'download=1&' : '') + 'path=' + q(p);
+  const thumbURL = (p, mtime, preview) => `/api/thumb?path=${q(p)}&v=${mtime}${preview ? '&s=preview' : ''}`;
 
   function fmtSize(n) {
     if (!n) return '0 B';
@@ -25,15 +53,74 @@
     const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1);
     return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i];
   }
-  const fmtDate = (s) => (s ? new Date(s * 1000).toLocaleString() : '—');
+  const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+  function fmtDate(s) {
+    if (!s) return '—';
+    const d = new Date(s * 1000);
+    const diff = (Date.now() - d) / 1000;
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return Math.floor(diff / 60) + ' min ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + ' h ago';
+    return dateFmt.format(d);
+  }
 
-  let toastTimer;
+  // ---------- file kinds & icons ----------
+  const KIND = {
+    image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif'],
+    video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', '3gp'],
+    audio: ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus'],
+    text: ['txt', 'md', 'log', 'json', 'csv', 'xml', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'env', 'sh', 'bash',
+      'js', 'mjs', 'ts', 'tsx', 'jsx', 'go', 'py', 'rb', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs', 'php',
+      'css', 'scss', 'html', 'htm', 'sql', 'srt', 'vtt', 'gitignore', 'dockerfile'],
+    pdf: ['pdf'],
+  };
+  const kindOf = (name) => { const e = ext(name); for (const k in KIND) if (KIND[k].includes(e)) return k; return ''; };
+  const THUMBABLE = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+  const BROWSER_IMG = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp'];
+
+  const FILE_ICON = {
+    image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif', 'tif', 'tiff', 'ico', 'raw', 'dng', 'cr2', 'nef', 'arw'],
+    video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', '3gp', 'avi', 'wmv', 'flv'],
+    audio: ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'wma', 'aiff'],
+    pdf: ['pdf'], zip: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'zst', 'xz', 'bz2'],
+    word: ['doc', 'docx', 'odt', 'rtf', 'pages'], table: ['xls', 'xlsx', 'ods', 'csv', 'tsv', 'numbers'],
+    powerpoint: ['ppt', 'pptx', 'odp', 'key'], document: ['txt', 'text'], markdown: ['md', 'markdown'],
+    javascript: ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx'], python: ['py'], go: ['go'], html: ['html', 'htm'],
+    css: ['css', 'scss', 'sass', 'less'], json: ['json'], xml: ['xml'], yaml: ['yaml', 'yml', 'toml'],
+    console: ['sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd'], database: ['db', 'sqlite', 'sqlite3', 'sql'],
+    font: ['ttf', 'otf', 'woff', 'woff2'], lock: ['lock'], key: ['pem', 'key', 'crt', 'cer', 'pub', 'kdbx'],
+    exe: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm', 'appimage'], svg: ['svg'], log: ['log'],
+    settings: ['ini', 'conf', 'cfg', 'env', 'config'], android: ['apk', 'aab'], disc: ['iso', 'img'],
+    '3d': ['obj', 'stl', 'fbx', 'glb', 'gltf', 'blend', '3mf'],
+  };
+  const EXT_ICON = {};
+  for (const [ic, list] of Object.entries(FILE_ICON)) for (const e of list) EXT_ICON[e] = ic;
+  const FOLDER_ICON = [
+    [/^(photos?|pictures?|images?|camera|dcim|screenshots?|wallpapers?|foto)$/i, 'folder-images'],
+    [/^(videos?|movies?|films?|clips?|recordings?)$/i, 'folder-video'],
+    [/^(music|audio|songs?|podcasts?|sounds?)$/i, 'folder-audio'],
+    [/^(documents?|docs?|papers?|notes?|books?)$/i, 'folder-docs'],
+    [/^(downloads?)$/i, 'folder-download'],
+    [/^(desktop)$/i, 'folder-desktop'],
+    [/^(backups?|archives?|old)$/i, 'folder-archive'],
+    [/^(shared?|public|family)$/i, 'folder-shared'],
+    [/^(projects?|code|src|dev|repos?)$/i, 'folder-src'],
+  ];
+  function iconFor(name, isDir) {
+    if (isDir) {
+      for (const [re, ic] of FOLDER_ICON) if (re.test(name)) return ficon(ic);
+      return ficon('folder');
+    }
+    return ficon(EXT_ICON[ext(name)] || 'file');
+  }
+
+  // ---------- toasts / api / modal ----------
   function toast(msg, isErr) {
-    const t = $('toast');
-    t.textContent = msg;
-    t.className = isErr ? 'err' : '';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+    const t = el('div', { class: 'toast' + (isErr ? ' err' : '') }, icon(isErr ? 'info' : 'check'), el('span', {}, msg));
+    $('toasts').append(t);
+    setTimeout(() => t.remove(), isErr ? 5000 : 3000);
   }
 
   async function api(method, url, body) {
@@ -49,20 +136,29 @@
     return data;
   }
 
-  // Minimal modal: fields = [{id, label, type, value}]; resolves to values or null.
+  // fields: [{id, label, type, value, options}] -> resolves to values or null
   function modal({ title, text = '', fields = [], ok = 'OK', danger = false }) {
     const d = $('modal');
     $('modal-title').textContent = title;
     $('modal-text').textContent = text;
-    const box = $('modal-fields');
-    box.replaceChildren(...fields.map((f) =>
-      el('input', { id: 'mf-' + f.id, type: f.type || 'text', placeholder: f.label, value: f.value || '', autocomplete: 'off' })));
+    $('modal-fields').replaceChildren(...fields.map((f) => {
+      let input;
+      if (f.type === 'select') {
+        input = el('select', { id: 'mf-' + f.id }, ...f.options.map(([v, l]) => el('option', { value: v, selected: v === f.value }, l)));
+      } else {
+        input = el('input', { id: 'mf-' + f.id, type: f.type || 'text', value: f.value ?? '', autocomplete: 'off', min: f.type === 'number' ? '0' : null });
+      }
+      return el('label', { class: 'field' }, el('span', {}, f.label), input);
+    }));
     $('modal-ok').textContent = ok;
-    $('modal-ok').className = danger ? 'danger' : 'primary';
-    d.returnValue = ''; // Esc must not reuse a previous "ok"
+    $('modal-ok').className = 'btn ' + (danger ? 'danger' : 'primary');
+    d.returnValue = '';
     d.showModal();
-    const first = box.querySelector('input');
-    if (first) { first.focus(); const dot = first.value.lastIndexOf('.'); first.setSelectionRange(0, dot > 0 ? dot : first.value.length); }
+    const first = $('modal-fields').querySelector('input');
+    if (first) {
+      first.focus();
+      if (first.type === 'text') { const dot = first.value.lastIndexOf('.'); first.setSelectionRange(0, dot > 0 ? dot : first.value.length); }
+    } else $('modal-ok').focus();
     return new Promise((resolve) => {
       d.addEventListener('close', () => {
         if (d.returnValue !== 'ok') return resolve(null);
@@ -73,132 +169,724 @@
     });
   }
 
+  // ---------- context menu ----------
+  function openMenu(x, y, items) {
+    const m = $('menu');
+    m.replaceChildren(...items.filter(Boolean).map((it) => it === '-' ? el('hr') :
+      el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
+    m.classList.remove('hidden');
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+  }
+  const closeMenu = () => $('menu').classList.add('hidden');
+  document.addEventListener('pointerdown', (e) => { if (!$('menu').contains(e.target)) closeMenu(); });
+  addEventListener('scroll', closeMenu, true);
+  addEventListener('resize', closeMenu);
+
   // ---------- session ----------
   async function loadMe() {
     const d = await api('GET', '/api/me');
     me = d.user;
     $('whoami').textContent = me.username;
-    $('usage').textContent = fmtSize(d.usedBytes) + (me.quotaBytes ? ' / ' + fmtSize(me.quotaBytes) : ' used');
+    $('avatar').textContent = me.username.slice(0, 1);
+    $('role').textContent = me.isAdmin ? 'Administrator' : 'User';
     $('nav-admin').classList.toggle('hidden', !me.isAdmin);
+    const used = d.usedBytes || 0;
+    $('usage').textContent = me.quotaBytes ? `${fmtSize(used)} of ${fmtSize(me.quotaBytes)} used` : `${fmtSize(used)} used`;
+    const pct = me.quotaBytes ? Math.min(100, (used / me.quotaBytes) * 100) : Math.min(100, 4 + Math.log10(1 + used / 1e6) * 14);
+    $('usage-bar').style.width = pct + '%';
+    $('usage-bar').classList.toggle('full', me.quotaBytes && pct > 90);
   }
 
   $('btn-logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
   $('btn-password').onclick = async () => {
     const v = await modal({ title: 'Change password', fields: [
       { id: 'cur', label: 'Current password', type: 'password' },
-      { id: 'n1', label: 'New password (min 8)', type: 'password' },
-      { id: 'n2', label: 'Repeat new password', type: 'password' }], ok: 'Change' });
+      { id: 'n1', label: 'New password (min 8 characters)', type: 'password' },
+      { id: 'n2', label: 'Repeat new password', type: 'password' }], ok: 'Change password' });
     if (!v) return;
     if (v.n1 !== v.n2) return toast('Passwords do not match', true);
     try { await api('POST', '/api/me/password', { current: v.cur, new: v.n1 }); toast('Password changed'); }
     catch (e) { toast(e.message, true); }
   };
 
-  // ---------- views ----------
-  document.querySelectorAll('header nav button').forEach((b) => {
-    b.onclick = () => showView(b.dataset.view);
-  });
-  function showView(v) {
-    document.querySelectorAll('header nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-    $('view-files').classList.toggle('hidden', v !== 'files');
-    $('view-admin').classList.toggle('hidden', v !== 'admin');
-    if (v === 'admin') { loadUsers(); loadBackups(); }
+  // ---------- routing ----------
+  function route() {
+    const h = location.hash || '#/files/';
+    closeSidebar();
+    closeMenu();
+    if (h.startsWith('#/files')) {
+      const p = h.slice(7).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join('/');
+      const next = p.replace(/\/+$/, '') || '/';
+      if (next !== cwd || view !== 'files') selected.clear();
+      cwd = next;
+      show('files');
+      loadFiles();
+    } else if (h === '#/photos') { show('photos'); loadPhotos(); }
+    else if (h === '#/connect') { show('connect'); renderConnect(); }
+    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadUsers(); loadBackups(); }
+    else location.hash = '#/files/';
   }
+  function show(v) {
+    view = v;
+    for (const s of ['files', 'search', 'photos', 'connect', 'admin']) $('view-' + s).classList.toggle('hidden', s !== v);
+    document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
+    const canUpload = v === 'files';
+    $('btn-mkdir').classList.toggle('hidden', !canUpload);
+    if (v !== 'search') $('search').value = '';
+    updateSelbar();
+  }
+  addEventListener('hashchange', route);
+
+  // mobile sidebar
+  $('btn-menu').onclick = () => { $('sidebar').classList.add('open'); $('scrim').classList.remove('hidden'); };
+  $('scrim').onclick = closeSidebar;
+  function closeSidebar() { $('sidebar').classList.remove('open'); $('scrim').classList.add('hidden'); }
 
   // ---------- files ----------
-  function renderCrumbs() {
-    const parts = cwd.split('/').filter(Boolean);
-    const c = $('crumbs');
-    c.replaceChildren(el('a', { href: '#/' }, 'Home'));
+  function renderCrumbs(target, path, onPick) {
+    const parts = path.split('/').filter(Boolean);
+    const c = target;
+    const mk = (label, p) => {
+      const a = el('a', { href: onPick ? '#' : filesHash(p) }, label);
+      if (onPick) a.onclick = (e) => { e.preventDefault(); onPick(p); };
+      else makeDropTarget(a, p);
+      return a;
+    };
+    c.replaceChildren(mk('My files', '/'));
     let acc = '';
     for (const p of parts) {
       acc += '/' + p;
-      c.append(el('span', { class: 'sep' }, '/'), el('a', { href: '#' + q(acc) }, p));
+      c.append(icon('chevron-right'), mk(p, acc));
     }
   }
 
+  function sorted(list) {
+    const by = {
+      name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+      date: (a, b) => b.mtime - a.mtime,
+      size: (a, b) => b.size - a.size,
+      type: (a, b) => ext(a.name).localeCompare(ext(b.name)) || a.name.localeCompare(b.name, undefined, { numeric: true }),
+    }[sortBy];
+    return [...list].sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : by(a, b)));
+  }
+
+  let loadSeq = 0;
   async function loadFiles() {
-    renderCrumbs();
+    const seq = ++loadSeq;
+    renderCrumbs($('crumbs'), parent(cwd) === cwd ? '/' : parent(cwd));
+    $('crumbs').classList.toggle('hidden', cwd === '/');
+    $('folder-title').textContent = cwd === '/' ? 'My files' : base(cwd);
+    document.title = (cwd === '/' ? 'My files' : base(cwd)) + ' · AeroVault';
     let data;
     try { data = await api('GET', '/api/files?path=' + q(cwd)); }
-    catch (e) { toast(e.message, true); if (cwd !== '/') { location.hash = '/'; } return; }
-    const tb = $('list');
-    tb.replaceChildren();
-    $('empty').classList.toggle('hidden', data.entries.length > 0);
-    for (const f of data.entries) {
-      const p = join(cwd, f.name);
-      const link = f.isDir
-        ? el('a', { href: '#' + q(p) }, el('span', { class: 'icon dir' }, '▣'), f.name)
-        : el('a', { href: '/api/files/content?path=' + q(p), target: '_blank', rel: 'noopener' }, el('span', { class: 'icon' }, '▤'), f.name);
-      const actions = el('td', { class: 'actions' },
-        f.isDir
-          ? el('a', { href: '/api/files/zip?path=' + q(p), title: 'Download as zip' }, el('button', { class: 'ghost', type: 'button' }, '⤓'))
-          : el('a', { href: '/api/files/content?download=1&path=' + q(p), title: 'Download' }, el('button', { class: 'ghost', type: 'button' }, '⤓')),
-        el('button', { class: 'ghost', title: 'Rename / move', onclick: () => renameItem(f.name) }, '✎'),
-        el('button', { class: 'ghost danger', title: 'Delete', onclick: () => deleteItem(f.name, f.isDir) }, '🗑'));
-      tb.append(el('tr', {},
-        el('td', { class: 'name' }, link),
-        el('td', { class: 'num muted hide-sm' }, f.isDir ? '—' : fmtSize(f.size)),
-        el('td', { class: 'num muted hide-sm' }, fmtDate(f.mtime)),
-        actions));
-    }
+    catch (e) { toast(e.message, true); if (cwd !== '/') location.hash = '#/files/'; return; }
+    if (seq !== loadSeq) return;
+    entries = data.entries;
+    renderFiles();
   }
 
-  window.addEventListener('hashchange', () => {
-    cwd = decodeURIComponent(location.hash.slice(1)) || '/';
-    showView('files');
-    loadFiles();
-  });
+  function renderFiles() {
+    shown = sorted(entries);
+    const box = $('items');
+    box.className = mode === 'grid' ? 'grid' : 'list';
+    $('view-grid').classList.toggle('on', mode === 'grid');
+    $('view-list').classList.toggle('on', mode === 'list');
+    $('sort').value = sortBy;
+    $('empty').classList.toggle('hidden', shown.length > 0);
+    box.classList.toggle('hidden', shown.length === 0);
+    box.replaceChildren(...shown.map((f) => (mode === 'grid' ? tile(f) : row(f))));
+    for (const p of [...selected]) if (!shown.some((f) => join(cwd, f.name) === p)) selected.delete(p);
+    updateSelbar();
+  }
+
+  function metaLine(f) {
+    if (f.isDir) return fmtDate(f.mtime);
+    return fmtSize(f.size) + ' · ' + fmtDate(f.mtime);
+  }
+
+  // preview image for an entry: thumbnail, or browser-captured video poster
+  function addPreview(container, f, p) {
+    const e = ext(f.name);
+    const k = kindOf(f.name);
+    if (k === 'video') {
+      if (!container.classList.contains('mini')) container.append(el('span', { class: 'play' }, icon('play')));
+      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+      img.onload = () => img.classList.add('ok');
+      img.onerror = () => { img.remove(); queuePoster(p, f, container); };
+      img.src = thumbURL(p, f.mtime);
+      container.append(img);
+      return;
+    }
+    if (k !== 'image') return;
+    let src = null;
+    if (THUMBABLE.includes(e)) src = thumbURL(p, f.mtime);
+    else if (BROWSER_IMG.includes(e) && f.size < 15e6) src = contentURL(p);
+    if (!src) return;
+    const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+    img.onload = () => img.classList.add('ok');
+    img.onerror = () => {
+      // thumbnail failed (e.g. too big to decode on the Pi): let the browser try the original
+      if (img.src.includes('/api/thumb') && BROWSER_IMG.includes(e) && f.size < 40e6) img.src = contentURL(p);
+      else img.remove();
+    };
+    img.src = src;
+    container.append(img);
+  }
+
+  function tile(f) {
+    const p = join(cwd, f.name);
+    const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir));
+    if (!f.isDir) addPreview(thumb, f, p);
+    const e = ext(f.name);
+    if (!f.isDir && e && kindOf(f.name) !== 'image' && kindOf(f.name) !== 'video') thumb.append(el('span', { class: 'badge-kind' }, e.slice(0, 5)));
+    const t = el('div', { class: 'tile' + (f.isDir ? ' dir' : '') + (selected.has(p) ? ' sel' : ''), 'data-path': p, draggable: 'true' },
+      el('span', { class: 'tick', title: 'Select' }, icon('check')),
+      el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
+      thumb,
+      el('div', { class: 'info' }, el('div', { class: 'name', title: f.name }, f.name), el('div', { class: 'meta' }, metaLine(f))));
+    wireItem(t, f, p);
+    return t;
+  }
+
+  function row(f) {
+    const p = join(cwd, f.name);
+    const mini = el('div', { class: 'mini' }, iconFor(f.name, f.isDir));
+    if (!f.isDir) addPreview(mini, f, p);
+    const r = el('div', { class: 'row' + (selected.has(p) ? ' sel' : ''), 'data-path': p, draggable: 'true' },
+      el('span', { class: 'tick', title: 'Select' }, icon('check')),
+      mini,
+      el('div', { class: 'name', title: f.name }, f.name),
+      el('div', { class: 'c' }, f.isDir ? '—' : fmtSize(f.size)),
+      el('div', { class: 'c date' }, f.mtime ? dateTimeFmt.format(new Date(f.mtime * 1000)) : '—'),
+      el('div', { class: 'acts' },
+        el('button', { class: 'icon-btn dl', title: 'Download' }, icon('download')),
+        el('button', { class: 'icon-btn hide-sm rn', title: 'Rename' }, icon('pencil')),
+        el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical'))));
+    wireItem(r, f, p);
+    r.querySelector('.dl').onclick = (e) => { e.stopPropagation(); download(f, p); };
+    r.querySelector('.rn').onclick = (e) => { e.stopPropagation(); renameItem(p, f.isDir); };
+    return r;
+  }
+
+  let lastClicked = null;
+  function wireItem(node, f, p) {
+    node.querySelector('.tick').onclick = (e) => { e.stopPropagation(); toggleSel(p, e.shiftKey); };
+    node.querySelector('.more').onclick = (e) => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      openMenu(r.right - 200, r.bottom + 4, itemMenu(f, p));
+    };
+    node.oncontextmenu = (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, itemMenu(f, p)); };
+    node.onclick = (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || selected.size) return toggleSel(p, e.shiftKey);
+      open(f, p);
+    };
+    // drag items onto folders to move them
+    node.ondragstart = (e) => {
+      if (!selected.has(p)) { selected.clear(); selected.add(p); refreshSel(); }
+      e.dataTransfer.setData('application/x-av-paths', JSON.stringify([...selected]));
+      e.dataTransfer.effectAllowed = 'move';
+    };
+    if (f.isDir) makeDropTarget(node, p);
+  }
+
+  function makeDropTarget(node, dest) {
+    const isMove = (e) => [...e.dataTransfer.types].includes('application/x-av-paths');
+    node.addEventListener('dragover', (e) => { if (isMove(e)) { e.preventDefault(); node.classList.add('drop-hover'); } });
+    node.addEventListener('dragleave', () => node.classList.remove('drop-hover'));
+    node.addEventListener('drop', (e) => {
+      if (!isMove(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      node.classList.remove('drop-hover');
+      const paths = JSON.parse(e.dataTransfer.getData('application/x-av-paths') || '[]').filter((s) => s !== dest && parent(s) !== dest);
+      if (paths.length) moveTo(paths, dest);
+    });
+  }
+
+  function itemMenu(f, p) {
+    return [
+      { icon: f.isDir ? 'folder-input' : 'external-link', label: 'Open', run: () => open(f, p) },
+      { icon: 'download', label: f.isDir ? 'Download as .zip' : 'Download', run: () => download(f, p) },
+      '-',
+      { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
+      { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
+      { icon: 'check', label: selected.has(p) ? 'Deselect' : 'Select', run: () => toggleSel(p) },
+      '-',
+      { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([p]) },
+    ];
+  }
+
+  function open(f, p) {
+    if (f.isDir) { location.hash = filesHash(p); return; }
+    const files = shown.filter((x) => !x.isDir).map((x) => ({ ...x, path: join(cwd, x.name) }));
+    openViewer(files, files.findIndex((x) => x.path === p));
+  }
+
+  function download(f, p) {
+    const a = el('a', { href: f.isDir ? '/api/files/zip?path=' + q(p) : contentURL(p, true), download: '' });
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  // ---------- selection ----------
+  function toggleSel(p, range) {
+    if (range && lastClicked && view === 'files') {
+      const paths = shown.map((f) => join(cwd, f.name));
+      const [a, b] = [paths.indexOf(lastClicked), paths.indexOf(p)].sort((x, y) => x - y);
+      if (a >= 0 && b >= 0) for (let i = a; i <= b; i++) selected.add(paths[i]);
+    } else if (selected.has(p)) selected.delete(p);
+    else selected.add(p);
+    lastClicked = p;
+    refreshSel();
+  }
+  function refreshSel() {
+    document.querySelectorAll('#items [data-path]').forEach((n) => n.classList.toggle('sel', selected.has(n.dataset.path)));
+    updateSelbar();
+  }
+  function updateSelbar() {
+    const on = view === 'files' && selected.size > 0;
+    $('selbar').classList.toggle('hidden', !on);
+    $('items').classList.toggle('selecting', on);
+    if (on) $('sel-count').textContent = selected.size + ' selected';
+  }
+  $('sel-clear').onclick = () => { selected.clear(); refreshSel(); };
+  $('sel-delete').onclick = () => deletePaths([...selected]);
+  $('sel-move').onclick = () => pickAndMove([...selected]);
+  $('sel-download').onclick = () => {
+    const list = [...selected];
+    if (list.length === 1) {
+      const f = shown.find((x) => join(cwd, x.name) === list[0]);
+      if (f) return download(f, list[0]);
+    }
+    location.href = '/api/files/zip?' + list.map((p) => 'p=' + q(p)).join('&');
+  };
+
+  // ---------- toolbar ----------
+  $('view-grid').onclick = () => { mode = 'grid'; localStorage.setItem('av.mode', mode); renderFiles(); };
+  $('view-list').onclick = () => { mode = 'list'; localStorage.setItem('av.mode', mode); renderFiles(); };
+  $('sort').onchange = (e) => { sortBy = e.target.value; localStorage.setItem('av.sort', sortBy); renderFiles(); };
 
   $('btn-mkdir').onclick = async () => {
-    const v = await modal({ title: 'New folder', fields: [{ id: 'name', label: 'Folder name' }], ok: 'Create' });
+    const v = await modal({ title: 'New folder', fields: [{ id: 'name', label: 'Folder name', value: '' }], ok: 'Create' });
     if (!v || !v.name.trim()) return;
     try { await api('POST', '/api/files/mkdir', { path: join(cwd, v.name.trim()) }); loadFiles(); }
     catch (e) { toast(e.message, true); }
   };
-  $('btn-zip').onclick = () => { location.href = '/api/files/zip?path=' + q(cwd); };
 
-  async function renameItem(name) {
-    const v = await modal({ title: 'Rename or move', text: 'Enter a new name, or a full path starting with / to move.',
-      fields: [{ id: 'to', label: 'New name', value: name }], ok: 'Save' });
-    if (!v || !v.to.trim() || v.to === name) return;
-    const to = v.to.startsWith('/') ? v.to : join(cwd, v.to.trim());
-    try { await api('POST', '/api/files/move', { from: join(cwd, name), to }); loadFiles(); }
-    catch (e) { toast(e.message, true); }
+  async function renameItem(p, isDir) {
+    const v = await modal({ title: 'Rename ' + (isDir ? 'folder' : 'file'), fields: [{ id: 'to', label: 'New name', value: base(p) }], ok: 'Rename' });
+    if (!v || !v.to.trim() || v.to.trim() === base(p)) return false;
+    try {
+      await api('POST', '/api/files/move', { from: p, to: join(parent(p), v.to.trim()) });
+      refreshCurrent();
+      return join(parent(p), v.to.trim());
+    } catch (e) { toast(e.message, true); return false; }
   }
 
-  async function deleteItem(name, isDir) {
-    const v = await modal({ title: 'Delete ' + (isDir ? 'folder' : 'file') + '?',
-      text: `"${name}"${isDir ? ' and everything inside it' : ''} will be permanently deleted.`, ok: 'Delete', danger: true });
-    if (!v) return;
-    try { await api('POST', '/api/files/delete', { paths: [join(cwd, name)] }); loadFiles(); loadMe(); }
+  async function deletePaths(paths) {
+    const one = paths.length === 1;
+    const v = await modal({ title: one ? `Delete "${base(paths[0])}"?` : `Delete ${paths.length} items?`,
+      text: 'This permanently deletes ' + (one ? 'it' : 'them') + ', including everything inside folders. Backups are not affected.', ok: 'Delete', danger: true });
+    if (!v) return false;
+    try {
+      await api('POST', '/api/files/delete', { paths });
+      for (const p of paths) selected.delete(p);
+      toast(one ? 'Deleted' : `Deleted ${paths.length} items`);
+      refreshCurrent();
+      loadMe();
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
+  }
+
+  async function moveTo(paths, dest) {
+    let ok = 0;
+    for (const p of paths) {
+      try { await api('POST', '/api/files/move', { from: p, to: join(dest, base(p)) }); ok++; selected.delete(p); }
+      catch (e) { toast(`${base(p)}: ${e.message}`, true); }
+    }
+    if (ok) toast(`Moved ${ok} item${ok > 1 ? 's' : ''} to ${dest === '/' ? 'My files' : base(dest)}`);
+    refreshCurrent();
+  }
+
+  function refreshCurrent() {
+    if (view === 'files') loadFiles();
+    else if (view === 'photos') loadPhotos();
+    else if (view === 'search') runSearch($('search').value);
+  }
+
+  // folder picker for "Move to"
+  let pickerPath = '/';
+  let pickerMoving = [];
+  async function pickAndMove(paths) {
+    pickerMoving = paths;
+    $('picker-title').textContent = `Move ${paths.length === 1 ? '"' + base(paths[0]) + '"' : paths.length + ' items'} to`;
+    $('picker').returnValue = '';
+    $('picker').showModal();
+    await pickerGo(view === 'files' ? cwd : '/');
+    $('picker').addEventListener('close', () => {
+      if ($('picker').returnValue !== 'ok') return;
+      const valid = pickerMoving.filter((p) => parent(p) !== pickerPath && pickerPath !== p && !pickerPath.startsWith(p + '/'));
+      if (!valid.length) return toast('Choose a different folder', true);
+      moveTo(valid, pickerPath);
+    }, { once: true });
+  }
+  async function pickerGo(p) {
+    pickerPath = p;
+    renderCrumbs($('picker-crumbs'), p, pickerGo);
+    let data;
+    try { data = await api('GET', '/api/files?path=' + q(p)); } catch (e) { return toast(e.message, true); }
+    const dirs = sorted(data.entries.filter((f) => f.isDir));
+    const list = $('picker-list');
+    list.replaceChildren(...dirs.map((f) => {
+      const dp = join(p, f.name);
+      const disabled = pickerMoving.includes(dp);
+      return el('button', { type: 'button', disabled, onclick: () => pickerGo(dp) }, iconFor(f.name, true), f.name);
+    }));
+    if (!dirs.length) list.append(el('div', { class: 'none' }, 'No folders here'));
+    const blocked = pickerMoving.some((m) => p === m || p.startsWith(m + '/'));
+    $('picker-ok').disabled = blocked;
+  }
+  $('picker-new').onclick = async () => {
+    const v = await modal({ title: 'New folder', fields: [{ id: 'name', label: 'Folder name', value: '' }], ok: 'Create' });
+    const name = v && v.name;
+    if (!name || !name.trim()) return;
+    try { await api('POST', '/api/files/mkdir', { path: join(pickerPath, name.trim()) }); pickerGo(join(pickerPath, name.trim())); }
     catch (e) { toast(e.message, true); }
+  };
+
+  // ---------- keyboard ----------
+  document.addEventListener('keydown', (e) => {
+    if (!$('viewer').classList.contains('hidden')) return viewerKey(e);
+    if (document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if (view !== 'files') return;
+    if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); shown.forEach((f) => selected.add(join(cwd, f.name))); refreshSel(); }
+    else if (e.key === 'Escape') { selected.clear(); refreshSel(); closeMenu(); }
+    else if ((e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) && selected.size) deletePaths([...selected]);
+    else if (e.key === 'F2' && selected.size === 1) { const p = [...selected][0]; renameItem(p, shown.find((f) => join(cwd, f.name) === p)?.isDir); }
+    else if (e.key === '/' ) { e.preventDefault(); $('search').focus(); }
+  });
+
+  // ---------- search ----------
+  let searchTimer;
+  let searchSeq = 0;
+  $('search').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const v = e.target.value.trim();
+    if (!v) { if (view === 'search') route(); return; }
+    searchTimer = setTimeout(() => runSearch(v), 250);
+  });
+  $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); if (view === 'search') route(); } });
+  async function runSearch(v) {
+    if (!v.trim()) return;
+    const seq = ++searchSeq;
+    if (view !== 'search') {
+      view = 'search';
+      for (const s of ['files', 'search', 'photos', 'connect', 'admin']) $('view-' + s).classList.toggle('hidden', s !== 'search');
+      updateSelbar();
+    }
+    $('search-title').textContent = `“${v}”`;
+    let d;
+    try { d = await api('GET', '/api/search?q=' + q(v)); } catch (e) { return toast(e.message, true); }
+    if (seq !== searchSeq) return;
+    const box = $('search-items');
+    box.className = 'list search';
+    $('search-empty').classList.toggle('hidden', d.items.length > 0);
+    box.classList.toggle('hidden', !d.items.length);
+    const files = d.items.filter((x) => !x.isDir);
+    box.replaceChildren(...d.items.map((f) => {
+      const mini = el('div', { class: 'mini' }, iconFor(f.name, f.isDir));
+      if (!f.isDir) addPreview(mini, f, f.path);
+      const r = el('div', { class: 'row' }, mini,
+        el('div', { class: 'grow' }, el('div', { class: 'name' }, f.name), el('div', { class: 'path' }, parent(f.path))),
+        el('div', { class: 'c' }, f.isDir ? 'Folder' : fmtSize(f.size)),
+        el('div', { class: 'c date' }, fmtDate(f.mtime)));
+      r.onclick = () => {
+        if (f.isDir) location.hash = filesHash(f.path);
+        else openViewer(files, files.indexOf(f));
+      };
+      r.oncontextmenu = (e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(f.isDir ? f.path : parent(f.path)); } },
+          { icon: 'download', label: 'Download', run: () => download(f, f.path) },
+        ]);
+      };
+      return r;
+    }));
+  }
+
+  // ---------- video posters (captured in the browser, cached by the server) ----------
+  const posterQueue = [];
+  let postersBusy = 0;
+  function queuePoster(p, f, container) {
+    posterQueue.push({ p, f, container });
+    pumpPosters();
+  }
+  function pumpPosters() {
+    while (postersBusy < 2 && posterQueue.length) {
+      const job = posterQueue.shift();
+      if (!job.container.isConnected) continue;
+      postersBusy++;
+      capturePoster(job).finally(() => { postersBusy--; pumpPosters(); });
+    }
+  }
+  function capturePoster({ p, f, container }) {
+    return new Promise((resolve) => {
+      const v = document.createElement('video');
+      v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+      let done = false;
+      const finish = () => { if (done) return; done = true; v.removeAttribute('src'); v.load(); resolve(); };
+      const timer = setTimeout(finish, 20000);
+      v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 3); };
+      v.onseeked = () => {
+        try {
+          const scale = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
+          const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
+          if (!w || !h) throw new Error('no frame');
+          const c = el('canvas', { width: w, height: h });
+          c.getContext('2d').drawImage(v, 0, 0, w, h);
+          c.toBlob(async (blob) => {
+            clearTimeout(timer);
+            if (blob) {
+              const img = el('img', { alt: '', draggable: 'false' });
+              img.onload = () => img.classList.add('ok');
+              img.src = URL.createObjectURL(blob);
+              if (container.isConnected) container.append(img);
+              fetch(`/api/thumb?path=${q(p)}`, { method: 'POST', headers: { 'X-AV': '1', 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
+            }
+            finish();
+          }, 'image/jpeg', 0.8);
+        } catch { clearTimeout(timer); finish(); }
+      };
+      v.onerror = () => { clearTimeout(timer); finish(); };
+      v.src = contentURL(p);
+    });
+  }
+
+  // ---------- photos timeline ----------
+  let media = [];
+  let photoFilter = 'all';
+  let photoList = [];
+  let photoShown = 0;
+  let photoObserver;
+  async function loadPhotos() {
+    document.title = 'Photos · AeroVault';
+    let d;
+    try { d = await api('GET', '/api/media'); } catch (e) { return toast(e.message, true); }
+    media = d.items;
+    renderPhotos();
+  }
+  function renderPhotos() {
+    photoList = media.filter((m) => photoFilter === 'all' || m.kind === (photoFilter === 'img' ? 'image' : 'video'));
+    const nImg = media.filter((m) => m.kind === 'image').length;
+    $('photos-count').textContent = `${nImg} photo${nImg === 1 ? '' : 's'} · ${media.length - nImg} video${media.length - nImg === 1 ? '' : 's'}`;
+    $('photos-empty').classList.toggle('hidden', photoList.length > 0);
+    $('timeline').replaceChildren();
+    photoShown = 0;
+    if (photoObserver) photoObserver.disconnect();
+    photoObserver = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) morePhotos(); }, { rootMargin: '1200px' });
+    photoObserver.observe($('timeline-more'));
+    morePhotos();
+  }
+  function morePhotos() {
+    const tl = $('timeline');
+    const end = Math.min(photoList.length, photoShown + 240);
+    let lastMonth = tl.lastElementChild;
+    for (let i = photoShown; i < end; i++) {
+      const m = photoList[i];
+      const key = monthFmt.format(new Date(m.mtime * 1000));
+      if (!lastMonth || lastMonth.dataset.key !== key) {
+        const count = photoList.filter((x) => monthFmt.format(new Date(x.mtime * 1000)) === key).length;
+        lastMonth = el('section', { class: 'month', 'data-key': key }, el('h2', {}, key, el('span', {}, String(count))), el('div', { class: 'mgrid' }));
+        tl.append(lastMonth);
+      }
+      const ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
+      addPreview(ph, m, m.path);
+      ph.onclick = () => openViewer(photoList, i);
+      ph.oncontextmenu = (e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
+          { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+          '-',
+          { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
+        ]);
+      };
+      lastMonth.lastElementChild.append(ph);
+    }
+    photoShown = end;
+  }
+  for (const [id, f] of [['ph-all', 'all'], ['ph-img', 'img'], ['ph-vid', 'vid']]) {
+    $(id).onclick = () => {
+      photoFilter = f;
+      document.querySelectorAll('#view-photos .seg button').forEach((b) => b.classList.toggle('on', b.id === id));
+      renderPhotos();
+    };
+  }
+
+  // ---------- viewer ----------
+  let vItems = [];
+  let vIndex = 0;
+  function openViewer(items, index) {
+    if (index < 0) return;
+    vItems = items;
+    vIndex = index;
+    $('viewer').classList.remove('hidden');
+    $('viewer').focus();
+    document.body.style.overflow = 'hidden';
+    renderViewer();
+  }
+  function closeViewer() {
+    $('viewer').classList.add('hidden');
+    $('v-stage').replaceChildren();
+    document.body.style.overflow = '';
+  }
+  function renderViewer() {
+    const f = vItems[vIndex];
+    if (!f) return closeViewer();
+    const p = f.path;
+    $('v-name').textContent = f.name;
+    $('v-meta').textContent = `${vIndex + 1} of ${vItems.length} · ${fmtSize(f.size)}` + (f.mtime ? ' · ' + dateTimeFmt.format(new Date(f.mtime * 1000)) : '');
+    $('v-download').href = contentURL(p, true);
+    $('v-open').href = contentURL(p);
+    $('v-prev').classList.toggle('hidden', vIndex === 0);
+    $('v-next').classList.toggle('hidden', vIndex >= vItems.length - 1);
+    const stage = $('v-stage');
+    const k = kindOf(f.name);
+    const e = ext(f.name);
+    let node;
+    if (k === 'image') {
+      const spin = el('div', { class: 'spinner' });
+      if (THUMBABLE.includes(e) && e !== 'gif') {
+        // show the small thumbnail at once, swap in the big preview when it lands
+        node = el('img', { alt: f.name, class: 'lo', draggable: 'false', src: thumbURL(p, f.mtime) });
+        const big = new Image();
+        big.onload = () => { if (node.isConnected) { node.src = big.src; node.classList.remove('lo'); spin.remove(); } };
+        big.onerror = () => { big.onerror = null; big.src = contentURL(p); };
+        big.src = thumbURL(p, f.mtime, true);
+        node.onerror = () => { node.onerror = null; node.src = contentURL(p); };
+      } else {
+        node = el('img', { alt: f.name, draggable: 'false', src: contentURL(p) });
+        node.onload = () => spin.remove();
+        node.onerror = () => { spin.remove(); node.replaceWith(fileCard(f, p, 'This image format cannot be shown in your browser.')); };
+      }
+      stage.replaceChildren(spin, node);
+      preloadNeighbour(vIndex + 1);
+      return;
+    }
+    if (k === 'video') {
+      node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumbURL(p, f.mtime) });
+      node.src = contentURL(p);
+      node.onerror = () => node.replaceWith(fileCard(f, p, 'Your browser cannot play this video format. Download it to play it in VLC or another player.'));
+    } else if (k === 'audio') {
+      node = el('div', { class: 'v-file' }, iconFor(f.name), el('audio', { controls: true, autoplay: true, src: contentURL(p) }));
+    } else if (k === 'pdf') {
+      node = el('iframe', { src: contentURL(p), title: f.name });
+    } else if (k === 'text' && f.size < 2e6) {
+      node = el('pre', { class: 'text' }, 'Loading…');
+      fetch(contentURL(p)).then((r) => r.text()).then((t) => { node.textContent = t; }).catch(() => { node.textContent = 'Could not load file.'; });
+    } else {
+      node = fileCard(f, p, 'No preview for this file type.');
+    }
+    stage.replaceChildren(node);
+  }
+  function fileCard(f, p, msg) {
+    return el('div', { class: 'v-file' }, iconFor(f.name), el('h3', {}, f.name), el('div', { class: 'muted' }, msg),
+      el('a', { class: 'btn primary', href: contentURL(p, true) }, icon('download'), 'Download ' + fmtSize(f.size)));
+  }
+  function preloadNeighbour(i) {
+    const n = vItems[i];
+    if (n && kindOf(n.name) === 'image' && THUMBABLE.includes(ext(n.name)) && ext(n.name) !== 'gif') new Image().src = thumbURL(n.path, n.mtime, true);
+  }
+  const vGo = (d) => { const n = vIndex + d; if (n >= 0 && n < vItems.length) { vIndex = n; renderViewer(); } };
+  $('v-prev').onclick = () => vGo(-1);
+  $('v-next').onclick = () => vGo(1);
+  $('v-close').onclick = closeViewer;
+  $('v-stage').addEventListener('click', (e) => { if (e.target === $('v-stage')) closeViewer(); });
+  $('v-delete').onclick = async () => {
+    const f = vItems[vIndex];
+    if (!(await deletePaths([f.path]))) return;
+    vItems.splice(vIndex, 1);
+    if (vIndex >= vItems.length) vIndex = vItems.length - 1;
+    if (!vItems.length) closeViewer(); else renderViewer();
+  };
+  $('v-rename').onclick = async () => {
+    const f = vItems[vIndex];
+    const np = await renameItem(f.path, false);
+    if (np) { vItems[vIndex] = { ...f, path: np, name: base(np) }; renderViewer(); }
+  };
+  function viewerKey(e) {
+    if (document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape') closeViewer();
+    else if (e.key === 'ArrowLeft') vGo(-1);
+    else if (e.key === 'ArrowRight') vGo(1);
+    else if (e.key === 'Delete') $('v-delete').click();
+  }
+  // swipe between items on touch screens
+  let touchX = null;
+  $('v-stage').addEventListener('touchstart', (e) => { if (e.touches.length === 1) touchX = e.touches[0].clientX; }, { passive: true });
+  $('v-stage').addEventListener('touchend', (e) => {
+    if (touchX == null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 60) vGo(dx < 0 ? 1 : -1);
+  });
+
+  // ---------- WebDAV page ----------
+  function renderConnect() {
+    document.title = 'WebDAV · AeroVault';
+    const url = location.origin + '/dav/';
+    $('dav-url').textContent = url;
+    $('dav-user').textContent = me ? me.username : '';
+    $('dav-win-note').classList.toggle('hidden', location.protocol === 'https:');
+    const rc = `rclone config create aerovault webdav url=${url} vendor=other user=${me ? me.username : 'USER'} pass=$(rclone obscure 'YOUR-PASSWORD')`;
+    $('dav-rclone').textContent = rc + '\n\nrclone ls aerovault:';
+    $('dav-copy').onclick = () => copy(url);
+    $('rclone-copy').onclick = () => copy(rc);
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); toast('Copied'); }
+    catch {
+      const t = el('textarea', {}, text); document.body.append(t); t.select();
+      try { document.execCommand('copy'); toast('Copied'); } catch { toast('Copy failed', true); }
+      t.remove();
+    }
   }
 
   // ---------- uploads ----------
   $('btn-upload').onclick = () => $('file-input').click();
   $('file-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.name }))); e.target.value = ''; };
-  $('btn-uploads-close').onclick = () => $('uploads').classList.add('hidden');
+  $('btn-uploads-close').onclick = () => {
+    if (activeUploads || queue.length) return toast('Uploads still running', true);
+    $('uploads').classList.add('hidden'); $('up-list').replaceChildren(); totalBytes = sentBytes = 0;
+  };
+  $('btn-uploads-toggle').onclick = () => $('uploads').classList.toggle('collapsed');
 
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   let dragDepth = 0;
-  window.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; $('drop').classList.remove('hidden'); } });
-  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').classList.add('hidden'); } });
-  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  window.addEventListener('drop', async (e) => {
+  addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth++;
+    $('drop-target').textContent = view === 'files' && cwd !== '/' ? base(cwd) : 'My files';
+    $('drop').classList.remove('hidden');
+  });
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $('drop').classList.add('hidden'); } });
+  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener('drop', async (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dragDepth = 0;
     $('drop').classList.add('hidden');
-    if ($('view-files').classList.contains('hidden')) showView('files');
+    if (view !== 'files') location.hash = '#/files/';
     const items = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
     const out = [];
     if (items.length) for (const it of items) await walkEntry(it, '', out);
     else for (const f of e.dataTransfer.files) out.push({ file: f, rel: f.name });
     enqueue(out);
   });
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
-  // Recursively collect files from a dropped folder.
   async function walkEntry(entry, prefix, out) {
     if (entry.isFile) {
       const file = await new Promise((res, rej) => entry.file(res, rej));
@@ -214,51 +902,73 @@
   }
 
   const queue = [];
-  let active = 0;
+  let activeUploads = 0;
+  let totalBytes = 0;
+  let sentBytes = 0;
+  let doneCount = 0;
+  let allCount = 0;
   function enqueue(list) {
     if (!list.length) return;
-    $('uploads').classList.remove('hidden');
-    const base = cwd;
+    $('uploads').classList.remove('hidden', 'collapsed');
+    const dest = view === 'files' ? cwd : '/';
     for (const { file, rel } of list) {
-      const row = el('div', { class: 'up' }, el('div', { class: 'n' }, rel), el('div', { class: 'bar' }, el('i')), el('div', { class: 'meta' }, 'queued'));
+      const row = el('div', { class: 'up' }, iconFor(file.name),
+        el('div', {}, el('div', { class: 'n', title: rel }, rel), el('div', { class: 'bar' }, el('i')), el('div', { class: 'm' }, 'Waiting…')));
       $('up-list').prepend(row);
-      queue.push({ file, path: join(base, rel), row });
+      queue.push({ file, path: join(dest, rel), row });
+      totalBytes += file.size;
+      allCount++;
     }
+    updateTotal();
     pump();
   }
+  function updateTotal() {
+    $('up-total').style.width = (totalBytes ? (sentBytes / totalBytes) * 100 : 0).toFixed(1) + '%';
+    $('up-title').textContent = activeUploads || queue.length ? `Uploading ${doneCount} of ${allCount}` : `${doneCount} of ${allCount} uploaded`;
+  }
+  let refreshTimer;
   function pump() {
-    while (active < 2 && queue.length) {
+    while (activeUploads < FILES_AT_ONCE && queue.length) {
       const job = queue.shift();
-      active++;
-      uploadFile(job).finally(() => { active--; pump(); if (!active && !queue.length) { loadFiles(); loadMe(); } });
+      activeUploads++;
+      uploadFile(job).finally(() => {
+        activeUploads--;
+        updateTotal();
+        pump();
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => { if (view === 'files') loadFiles(); loadMe(); }, activeUploads || queue.length ? 1500 : 0);
+      });
     }
   }
 
   async function uploadFile({ file, path, row }) {
-    const bar = row.querySelector('i');
-    const meta = row.querySelector('.meta');
+    const bar = row.querySelector('.bar i');
+    const meta = row.querySelector('.m');
     const started = performance.now();
     let overwrite = false;
+    let sent = 0;
+    const count = (n) => { sent += n; sentBytes += n; };
     try {
       let up;
       try {
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       } catch (e) {
         if (!/exists/.test(e.message)) throw e;
-        const v = await modal({ title: 'File exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
-        if (!v) { meta.textContent = 'skipped'; return; }
+        const v = await modal({ title: 'File already exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
+        if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; doneCount++; return; }
         overwrite = true;
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       }
       const chunk = up.chunkSize;
       const offsets = [];
       for (let o = 0; o < file.size; o += chunk) offsets.push(o);
-      let sent = 0;
       const progress = () => {
-        const pct = file.size ? (sent / file.size) * 100 : 100;
-        bar.style.width = pct.toFixed(1) + '%';
+        bar.style.width = (file.size ? (sent / file.size) * 100 : 100).toFixed(1) + '%';
         const secs = (performance.now() - started) / 1000;
-        meta.textContent = `${fmtSize(sent)} / ${fmtSize(file.size)} · ${fmtSize(sent / Math.max(secs, 0.001))}/s`;
+        const rate = sent / Math.max(secs, 0.001);
+        const left = rate > 0 ? Math.max(0, (file.size - sent) / rate) : 0;
+        meta.textContent = `${fmtSize(sent)} of ${fmtSize(file.size)} · ${fmtSize(rate)}/s` + (left > 3 ? ` · ${Math.ceil(left)} s left` : '');
+        updateTotal();
       };
       const worker = async () => {
         while (offsets.length) {
@@ -271,38 +981,43 @@
               break;
             } catch (e) {
               if (attempt >= 5) throw e;
-              meta.textContent = `retrying (${attempt})…`;
+              meta.textContent = `Connection hiccup, retrying (${attempt})…`;
               await new Promise((res) => setTimeout(res, 1000 * attempt));
             }
           }
-          sent += blob.size;
+          count(blob.size);
           progress();
         }
       };
       await Promise.all(Array.from({ length: Math.min(PARALLEL, offsets.length) }, worker));
-      await api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}`);
-      sent = file.size; progress();
+      await api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`);
+      progress();
       row.classList.add('done');
-      meta.textContent += ' · done';
+      const secs = (performance.now() - started) / 1000;
+      meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
     } catch (e) {
       row.classList.add('err');
       bar.style.width = '100%';
-      meta.textContent = 'failed: ' + e.message;
+      meta.textContent = 'Failed: ' + e.message;
+      sentBytes += file.size - sent;
+    } finally {
+      doneCount++;
     }
   }
 
   // ---------- admin: users ----------
   async function loadUsers() {
+    document.title = 'Admin · AeroVault';
     let users;
     try { users = await api('GET', '/api/admin/users'); } catch (e) { return toast(e.message, true); }
     $('users').replaceChildren(...users.map((u) => el('tr', {},
-      el('td', {}, u.username, ' ', u.isAdmin ? el('span', { class: 'badge admin' }, 'admin') : null),
+      el('td', {}, el('div', { class: 'user' }, el('div', { class: 'avatar' }, u.username.slice(0, 1)), u.username, u.isAdmin ? el('span', { class: 'pill admin' }, 'admin') : null)),
       el('td', { class: 'num muted' }, fmtSize(u.usedBytes)),
-      el('td', { class: 'num muted hide-sm' }, u.quotaBytes ? fmtSize(u.quotaBytes) : 'none'),
-      el('td', { class: 'actions' },
-        el('button', { class: 'ghost', title: 'Edit quota / role', onclick: () => editUser(u) }, '✎'),
-        el('button', { class: 'ghost', title: 'Reset password', onclick: () => resetPw(u) }, '🔑'),
-        u.id === me.id ? null : el('button', { class: 'ghost danger', title: 'Delete user', onclick: () => delUser(u) }, '🗑')))));
+      el('td', { class: 'num muted hide-sm' }, u.quotaBytes ? fmtSize(u.quotaBytes) : 'Unlimited'),
+      el('td', { class: 'acts' },
+        el('button', { class: 'icon-btn', title: 'Edit quota and role', onclick: () => editUser(u) }, icon('pencil')),
+        el('button', { class: 'icon-btn', title: 'Reset password', onclick: () => resetPw(u) }, icon('key-round')),
+        u.id === me.id ? null : el('button', { class: 'icon-btn danger', title: 'Delete user', onclick: () => delUser(u) }, icon('trash-2'))))));
   }
 
   $('form-user').onsubmit = async (e) => {
@@ -319,28 +1034,29 @@
   };
 
   async function editUser(u) {
-    const v = await modal({ title: 'Edit ' + u.username, text: 'Quota in GB (0 = unlimited). Type "admin" or "user" for the role.', fields: [
-      { id: 'quota', label: 'Quota GB', type: 'number', value: u.quotaBytes ? (u.quotaBytes / 1024 ** 3).toString() : '0' },
-      { id: 'role', label: 'admin or user', value: u.isAdmin ? 'admin' : 'user' }], ok: 'Save' });
+    const v = await modal({ title: 'Edit ' + u.username, fields: [
+      { id: 'quota', label: 'Quota in GB (0 = unlimited)', type: 'number', value: u.quotaBytes ? String(+(u.quotaBytes / 1024 ** 3).toFixed(2)) : '0' },
+      { id: 'role', label: 'Role', type: 'select', value: u.isAdmin ? 'admin' : 'user', options: [['user', 'User'], ['admin', 'Administrator']] }], ok: 'Save' });
     if (!v) return;
     try {
-      await api('POST', '/api/admin/users/' + u.id, { isAdmin: v.role.trim().toLowerCase() === 'admin', quotaBytes: Math.round((+v.quota || 0) * 1024 ** 3) });
+      await api('POST', '/api/admin/users/' + u.id, { isAdmin: v.role === 'admin', quotaBytes: Math.round((+v.quota || 0) * 1024 ** 3) });
+      toast('Saved');
       loadUsers(); loadMe();
     } catch (e) { toast(e.message, true); }
   }
 
   async function resetPw(u) {
-    const v = await modal({ title: 'Reset password for ' + u.username, text: 'Signs the user out everywhere.',
-      fields: [{ id: 'pw', label: 'New password (min 8)', type: 'password' }], ok: 'Reset' });
+    const v = await modal({ title: 'Reset password for ' + u.username, text: 'This signs the user out on every device.',
+      fields: [{ id: 'pw', label: 'New password (min 8 characters)', type: 'password' }], ok: 'Reset password' });
     if (!v) return;
     try { await api('POST', `/api/admin/users/${u.id}/password`, { password: v.pw }); toast('Password reset'); }
     catch (e) { toast(e.message, true); }
   }
 
   async function delUser(u) {
-    const v = await modal({ title: 'Delete ' + u.username + '?', text: 'The account AND all of its files will be permanently deleted. Backups are not touched.', ok: 'Delete user', danger: true });
+    const v = await modal({ title: `Delete ${u.username}?`, text: 'The account and all of its files are permanently deleted. Existing backups are not touched.', ok: 'Delete user', danger: true });
     if (!v) return;
-    try { await api('DELETE', '/api/admin/users/' + u.id); loadUsers(); }
+    try { await api('DELETE', '/api/admin/users/' + u.id); toast('User deleted'); loadUsers(); }
     catch (e) { toast(e.message, true); }
   }
 
@@ -349,21 +1065,21 @@
   async function loadBackups() {
     let d;
     try { d = await api('GET', '/api/admin/backups'); } catch (e) { return toast(e.message, true); }
-    $('backup-info').textContent = (d.schedule === 'off' ? 'Scheduled backups are off.' : `Daily at ${d.schedule}.`) +
-      ` Keeping the last ${d.keep} snapshots. Unchanged files are hard-linked, so each snapshot is a full copy that only stores what changed.`;
+    $('backup-info').textContent = (d.schedule === 'off' ? 'Scheduled backups are off.' : `Runs daily at ${d.schedule}.`) +
+      ` Keeps the last ${d.keep} snapshots. Unchanged files are hard-linked, so every snapshot is a full copy that only stores what changed.`;
     $('btn-backup').disabled = d.running;
-    $('btn-backup').textContent = d.running ? 'Backup running…' : 'Backup now';
+    $('btn-backup').querySelector('span').textContent = d.running ? 'Backup running…' : 'Backup now';
     $('btn-backup-latest').classList.toggle('hidden', !d.snapshots.some((s) => s.onDisk));
     $('backups').replaceChildren(...d.snapshots.map((s) => el('tr', {},
       el('td', {}, s.name),
-      el('td', {}, el('span', { class: 'badge ' + s.status, title: s.error || '' }, s.status), s.onDisk ? null : el('span', { class: 'muted' }, ' (pruned)')),
+      el('td', {}, el('span', { class: 'pill ' + s.status, title: s.error || '' }, s.status), s.onDisk ? null : el('span', { class: 'muted small' }, ' pruned')),
       el('td', { class: 'num muted hide-sm' }, s.files ? `${s.files} (${s.linked} linked)` : '—'),
       el('td', { class: 'num muted hide-sm' }, s.status === 'ok' ? fmtSize(s.bytes) : '—'),
-      el('td', { class: 'actions' }, s.onDisk
-        ? el('a', { href: `/api/admin/backups/${s.name}/download`, title: 'Download .tar.zst' }, el('button', { class: 'ghost', type: 'button' }, '⤓'))
+      el('td', { class: 'acts' }, s.onDisk
+        ? el('a', { class: 'icon-btn', href: `/api/admin/backups/${s.name}/download`, title: 'Download .tar.zst' }, icon('download'))
         : null))));
     clearTimeout(backupPoll);
-    if (d.running) backupPoll = setTimeout(loadBackups, 2000);
+    if (d.running && view === 'admin') backupPoll = setTimeout(loadBackups, 2000);
   }
   $('btn-backup').onclick = async () => {
     try { await api('POST', '/api/admin/backups'); toast('Backup started'); setTimeout(loadBackups, 500); }
@@ -371,5 +1087,5 @@
   };
 
   // ---------- boot ----------
-  loadMe().then(loadFiles).catch(() => {});
+  loadMe().then(route).catch(() => {});
 })();

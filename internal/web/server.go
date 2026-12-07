@@ -18,6 +18,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/dav"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/thumbs"
 )
 
 //go:embed static
@@ -32,6 +33,7 @@ type Server struct {
 	Uploads *files.Uploads
 	Backups *backup.Manager
 	Limiter *auth.Limiter
+	Thumbs  *thumbs.Service
 }
 
 type ctxKey struct{}
@@ -66,6 +68,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/files/mkdir", a(s.handleMkdir))
 	mux.Handle("POST /api/files/move", a(s.handleMove))
 	mux.Handle("POST /api/files/delete", a(s.handleDelete))
+	mux.Handle("GET /api/thumb", a(s.handleThumb))
+	mux.Handle("POST /api/thumb", a(s.handlePoster))
+	mux.Handle("GET /api/media", a(s.handleMedia))
+	mux.Handle("GET /api/search", a(s.handleSearch))
 	mux.Handle("POST /api/uploads", a(s.handleUploadCreate))
 	mux.Handle("GET /api/uploads/{id}", a(s.handleUploadStatus))
 	mux.Handle("PUT /api/uploads/{id}", a(s.handleUploadChunk))
@@ -86,6 +92,9 @@ func (s *Server) Handler() http.Handler {
 	// WebDAV (all methods)
 	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Limiter: s.Limiter, ClientIP: s.clientIP})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
+	// Windows' WebDAV client probes the server root with OPTIONS before it
+	// talks to /dav/; answer like a DAV server so mapping a drive works.
+	mux.HandleFunc("OPTIONS /{$}", dav.RootOptions)
 
 	return s.securityHeaders(s.csrf(mux))
 }
@@ -122,9 +131,15 @@ func (s *Server) securityHeaders(h http.Handler) http.Handler {
 		if !strings.HasPrefix(r.URL.Path, "/dav") {
 			hd := w.Header()
 			hd.Set("X-Content-Type-Options", "nosniff")
-			hd.Set("X-Frame-Options", "DENY")
 			hd.Set("Referrer-Policy", "same-origin")
-			hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+			// File content may be framed by our own viewer (PDFs); everything else may not.
+			// HTML and SVG are never served inline, so framing them is harmless.
+			ancestors, xfo := "'none'", "DENY"
+			if r.URL.Path == "/api/files/content" {
+				ancestors, xfo = "'self'", "SAMEORIGIN"
+			}
+			hd.Set("X-Frame-Options", xfo)
+			hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors "+ancestors)
 		}
 		h.ServeHTTP(w, r)
 	})

@@ -88,3 +88,11 @@ func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Basic realm="AeroVault", charset="UTF-8"`)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
+
+// RootOptions answers OPTIONS on paths outside /dav/ (Windows probes "/").
+func RootOptions(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("DAV", "1, 2")
+	w.Header().Set("MS-Author-Via", "DAV")
+	w.Header().Set("Allow", "OPTIONS, GET, HEAD, PROPFIND")
+	w.WriteHeader(http.StatusOK)
+}

@@ -25,6 +25,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/web"
 )
 
@@ -119,8 +120,12 @@ func main() {
 		}
 	}()
 
+	tsvc, err := thumbs.New(filepath.Join(cfg.DataDir, "thumbs"), 96<<20)
+	if err != nil {
+		log.Fatalf("thumbnails: %v", err)
+	}
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc,
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc,
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 	}
 	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
