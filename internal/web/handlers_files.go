@@ -324,7 +324,7 @@ func (s *Server) handleUploadCreate(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": up.ID, "chunkSize": min(s.Cfg.MaxChunk, 8<<20)})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": up.ID, "chunkSize": min(s.Cfg.MaxChunk, 16<<20)})
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) (*files.Upload, bool) {

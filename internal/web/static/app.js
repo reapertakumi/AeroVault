@@ -3,7 +3,8 @@
   const $ = (id) => document.getElementById(id);
   const SPRITE = '/assets/icons.svg';
   const PARALLEL = 3; // concurrent chunk requests per file
-  const FILES_AT_ONCE = 2; // files uploading at the same time
+  const FILES_AT_ONCE = 4; // files uploading at the same time
+  const SMALL_FILE = 16 << 20; // files up to this size go in one request
 
   let me = null;
   let view = 'files';
@@ -476,8 +477,16 @@
     const on = view === 'files' && selected.size > 0;
     $('selbar').classList.toggle('hidden', !on);
     $('items').classList.toggle('selecting', on);
-    if (on) $('sel-count').textContent = selected.size + ' selected';
+    if (!on) return;
+    $('sel-count').textContent = selected.size + ' selected';
+    $('sel-all').textContent = allSelected() ? 'Deselect all' : 'Select all';
   }
+  const allSelected = () => shown.length > 0 && shown.every((f) => selected.has(join(cwd, f.name)));
+  $('sel-all').onclick = () => {
+    if (allSelected()) selected.clear();
+    else shown.forEach((f) => selected.add(join(cwd, f.name)));
+    refreshSel();
+  };
   $('sel-clear').onclick = () => { selected.clear(); refreshSel(); };
   $('sel-delete').onclick = () => deletePaths([...selected]);
   $('sel-move').onclick = () => pickAndMove([...selected]);
@@ -536,11 +545,22 @@
   }
 
   async function moveTo(paths, dest) {
-    let ok = 0;
-    for (const p of paths) {
-      try { await api('POST', '/api/files/move', { from: p, to: join(dest, base(p)) }); ok++; selected.delete(p); }
-      catch (e) { toast(`${base(p)}: ${e.message}`, true); }
+    // Take the items off the screen straight away; the server catches up.
+    if (view === 'files') {
+      const gone = new Set(paths);
+      entries = entries.filter((f) => !gone.has(join(cwd, f.name)));
+      paths.forEach((p) => selected.delete(p));
+      renderFiles();
     }
+    let ok = 0;
+    const todo = [...paths];
+    await Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => {
+      while (todo.length) {
+        const p = todo.shift();
+        try { await api('POST', '/api/files/move', { from: p, to: join(dest, base(p)) }); ok++; selected.delete(p); }
+        catch (e) { toast(`${base(p)}: ${e.message}`, true); }
+      }
+    }));
     if (ok) toast(`Moved ${ok} item${ok > 1 ? 's' : ''} to ${dest === '/' ? 'My files' : base(dest)}`);
     refreshCurrent();
   }
@@ -1382,13 +1402,48 @@
     let sent = 0;
     const count = (n) => { sent += n; sentBytes += n; };
     try {
+      if (file.size <= SMALL_FILE) {
+        // One request: no session, no finish call. Most photos take this path.
+        const put = async () => {
+          for (let attempt = 1; ; attempt++) {
+            let r;
+            try {
+              r = await fetch(`/api/files/content?path=${q(path)}&overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: file });
+            } catch (e) {
+              if (attempt >= 5) throw e;
+              meta.textContent = `Connection hiccup, retrying (${attempt})…`;
+              await new Promise((res) => setTimeout(res, 1000 * attempt));
+              continue;
+            }
+            if (r.ok) return;
+            const msg = (await r.json().catch(() => ({}))).error || r.statusText;
+            if (r.status >= 500 && attempt < 5) { await new Promise((res) => setTimeout(res, 1000 * attempt)); continue; }
+            throw new Error(msg);
+          }
+        };
+        try { await put(); }
+        catch (e) {
+          if (!/exists/.test(e.message)) throw e;
+          const v = await modal({ title: 'File already exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
+          if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; return; }
+          overwrite = true;
+          await put();
+        }
+        count(file.size);
+        bar.style.width = '100%';
+        row.classList.add('done');
+        const secs = (performance.now() - started) / 1000;
+        meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
+        updateTotal();
+        return;
+      }
       let up;
       try {
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       } catch (e) {
         if (!/exists/.test(e.message)) throw e;
         const v = await modal({ title: 'File already exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
-        if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; doneCount++; return; }
+        if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; return; }
         overwrite = true;
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       }

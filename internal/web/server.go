@@ -304,6 +304,11 @@ func (s *Server) Serve(ctx context.Context) error {
 			ReadHeaderTimeout: 15 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
+			// Go's HTTP/2 default lets the browser have only 1 MB in flight per
+			// connection, which caps uploads at 1 MB per round trip (about
+			// 20 MB/s at 50 ms away from home). The buffers fill only while
+			// the disk is slower than the network.
+			HTTP2: &http.HTTP2Config{MaxReceiveBufferPerConnection: 8 << 20, MaxReceiveBufferPerStream: 4 << 20},
 		}
 	}
 	httpHandler := handler

@@ -18,8 +18,8 @@ COPY --from=build /out/aerovault /aerovault
 COPY --from=build --chown=1000:1000 /out/data /data
 COPY --from=build --chown=1000:1000 /out/backups /backups
 USER 1000:1000
-ENV AV_DATA_DIR=/data AV_BACKUP_DIR=/backups AV_ADDR=:8080 AV_HTTPS_ADDR=:8443
-EXPOSE 8080 8443
+ENV AV_DATA_DIR=/data AV_BACKUP_DIR=/backups AV_ADDR=:8080 AV_HTTPS_ADDR=:9999
+EXPOSE 8080 9999
 VOLUME ["/data", "/backups"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/aerovault", "healthcheck"]
 ENTRYPOINT ["/aerovault"]

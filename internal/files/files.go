@@ -295,7 +295,7 @@ func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int6
 	if err != nil {
 		return 0, err
 	}
-	n, err := io.Copy(tmp, r)
+	n, err := copyBig(tmp, r)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}

@@ -7,7 +7,7 @@ services:
     user: "1000:1000"             # must own ./data and ./backups (default Pi user is 1000)
     ports:
       - "8080:8080"
-      - "8443:8443"               # HTTPS (self-signed unless you give it a certificate)
+      - "9999:9999"               # HTTPS (self-signed unless you give it a certificate)
     volumes:
       - ./data:/data              # database + your files
       - ./backups:/backups        # snapshots (point this at a USB drive if you like)

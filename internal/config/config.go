@@ -20,7 +20,7 @@ type Config struct {
 
 	// HTTPS next to HTTP. With no certificate given, a self-signed one is made
 	// in DataDir/tls on first start.
-	HTTPSAddr       string   // e.g. ":8443", or "off"
+	HTTPSAddr       string   // e.g. ":9999", or "off"
 	HTTPSPublicPort string   // port people reach HTTPS on, if Docker maps it elsewhere
 	TLSCert         string   // your own certificate (PEM), optional
 	TLSKey          string   // its key (PEM)
@@ -39,7 +39,7 @@ func Load() (Config, error) {
 		TrustProxy:   envBool("AV_TRUST_PROXY", false),
 		MaxChunk:     int64(envInt("AV_MAX_CHUNK_MB", 64)) << 20,
 
-		HTTPSAddr:       strings.ToLower(env("AV_HTTPS_ADDR", ":8443")),
+		HTTPSAddr:       strings.ToLower(env("AV_HTTPS_ADDR", ":9999")),
 		HTTPSPublicPort: env("AV_HTTPS_PORT", ""),
 		TLSCert:         env("AV_TLS_CERT", ""),
 		TLSKey:          env("AV_TLS_KEY", ""),

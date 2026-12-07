@@ -112,7 +112,7 @@ func (u *Uploads) WriteChunk(up *Upload, offset, length int64, r io.Reader) erro
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(io.NewOffsetWriter(f, offset), io.LimitReader(r, length))
+	n, err := copyBig(io.NewOffsetWriter(f, offset), io.LimitReader(r, length))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

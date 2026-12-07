@@ -313,6 +313,8 @@ pre.code { background: var(--well); border: 1px solid var(--line); border-radius
 }
 #selbar #sel-count { font-weight: 600; margin-right: 8px; white-space: nowrap; }
 #selbar .icon-btn { border-radius: 99px; color: var(--text); }
+#selbar .sel-all { background: none; border: 0; padding: 8px 12px; border-radius: 99px; color: var(--accent); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+#selbar .sel-all:hover { background: var(--accent-soft); }
 .divider { width: 1px; height: 22px; background: var(--line-2); margin: 0 4px; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
@@ -605,3 +607,11 @@ dialog .sub.sec .ic { width: 16px; height: 16px; color: var(--accent); }
 dialog p.small { margin: 4px 0 8px; }
 .meta .vbadge, .c .vbadge { display: inline-flex; align-items: center; gap: 3px; }
 .vbadge .ic { width: 12px; height: 12px; }
+
+@media (max-width: 480px) {
+  #selbar { padding-left: 14px; gap: 0; bottom: 16px; max-width: calc(100vw - 16px); }
+  #selbar #sel-count { margin-right: 2px; }
+  #selbar .sel-all { padding: 8px; }
+  #selbar .icon-btn { width: 36px; }
+  #selbar .divider { margin: 0 2px; }
+}
