@@ -139,18 +139,14 @@ func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (s
 	}()
 
 	start := time.Now()
-	img, err := s.render(abs, box)
+	data, err := s.render(abs, box)
 	if err != nil {
 		return "", err
 	}
 	if d := time.Since(start); d > time.Second {
 		log.Printf("thumbnail: %dpx of %s took %s", box, fi.Name(), d.Round(10*time.Millisecond))
 	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 82}); err != nil {
-		return "", err
-	}
-	return out, writeAtomic(out, buf.Bytes())
+	return out, writeAtomic(out, data)
 }
 
 // Store saves a browser-captured JPEG poster for a video.
@@ -172,7 +168,9 @@ func (s *Service) Store(userID int64, rel string, fi os.FileInfo, r io.Reader) e
 	return writeAtomic(s.cachePath(userID, rel, fi, 0), b)
 }
 
-func (s *Service) render(abs string, box int) (image.Image, error) {
+// render decodes, scales and JPEG-encodes abs. Everything that needs big
+// buffers happens while its share of the memory budget is held.
+func (s *Service) render(abs string, box int) ([]byte, error) {
 	f, err := os.Open(abs)
 	if err != nil {
 		return nil, err
@@ -195,6 +193,17 @@ func (s *Service) render(abs string, box int) (image.Image, error) {
 	if format == "gif" {
 		need = px * 2 // first frame paletted + composite
 	}
+	// Plus the scaled copy, a rotated copy (if the photo needs turning), the
+	// box-averaged intermediate and the JPEG output.
+	ow, oh := fit(cfg.Width, cfg.Height, box)
+	out := int64(ow) * int64(oh) * 4
+	need += out + out/4
+	if orient > 1 {
+		need += out
+	}
+	if k := min(cfg.Width/max(ow, 1), cfg.Height/max(oh, 1)); k >= 2 {
+		need += int64(cfg.Width/k) * int64(cfg.Height/k) * 4
+	}
 	if px == 0 || !s.mem.acquire(need) {
 		return nil, ErrUnsupported
 	}
@@ -214,23 +223,31 @@ func (s *Service) render(abs string, box int) (image.Image, error) {
 		return nil, ErrUnsupported
 	}
 	small := resize(src, box)
-	return orientate(small, orient), nil
+	src = nil
+	var buf bytes.Buffer
+	buf.Grow(int(out / 8))
+	if err := jpeg.Encode(&buf, orientate(small, orient), &jpeg.Options{Quality: 82}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// fit returns w x h scaled so the longest edge is at most box.
+func fit(w, h, box int) (int, int) {
+	if w <= box && h <= box {
+		return w, h
+	}
+	if w >= h {
+		return box, max(1, h*box/w)
+	}
+	return max(1, w*box/h), box
 }
 
 // resize scales img so its longest edge is at most box, keeping the aspect
 // ratio, and flattens any transparency onto a dark background (JPEG output).
 func resize(img image.Image, box int) *image.RGBA {
 	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	if w > box || h > box {
-		if w >= h {
-			h = max(1, h*box/w)
-			w = box
-		} else {
-			w = max(1, w*box/h)
-			h = box
-		}
-	}
+	w, h := fit(b.Dx(), b.Dy(), box)
 	// Box-average down to between 1x and 2x the target (fast, no aliasing,
 	// tiny memory), then bilinear for the last step. Kernel scalers such as
 	// CatmullRom are avoided on purpose: they allocate dstW*srcH*32 bytes of

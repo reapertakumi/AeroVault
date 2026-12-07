@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -92,6 +93,7 @@ func (m *Manager) end() {
 	m.mu.Lock()
 	m.running, m.phase = false, ""
 	m.mu.Unlock()
+	debug.FreeOSMemory() // a backup walks every file; give that memory back
 }
 
 // Run takes a snapshot now. It returns ErrBusy if one is already in progress.

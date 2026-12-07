@@ -134,7 +134,7 @@ func main() {
 		}
 	}()
 
-	tsvc, err := thumbs.New(filepath.Join(cfg.DataDir, "thumbs"), 96<<20)
+	tsvc, err := thumbs.New(filepath.Join(cfg.DataDir, "thumbs"), 96<<20) // fits one 50 MP photo
 	if err != nil {
 		log.Fatalf("thumbnails: %v", err)
 	}

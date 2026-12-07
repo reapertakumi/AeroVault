@@ -5,13 +5,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"html"
 	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -99,13 +99,18 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 	}
 	sizeFilter := o.MinSize > 0 || o.MaxSize > 0
 
-	var inside []Hit // candidates for content search
+	contentOn := o.Content && len(words) > 0
+	deadline := time.Now().Add(contentTime)
+	var spent int64
+	var sc scanner                // buffers reused for every document read
+	dirMatch := map[string]bool{} // folder path matches, worked out once per folder
 	stop := errors.New("stop")
 	err = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == start {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") {
+		name := d.Name()
+		if strings.HasPrefix(name, ".") {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -116,9 +121,30 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 		}
 		isDir := d.IsDir()
 		switch {
-		case o.Type == "folders" && !isDir, o.Type != "" && o.Type != "folders" && (isDir || Category(d.Name()) != o.Type):
+		case o.Type == "folders" && !isDir, o.Type != "" && o.Type != "folders" && (isDir || Category(name) != o.Type):
 			return nil
 		case isDir && sizeFilter:
+			return nil
+		}
+		// Match on the name first: it needs no disk access.
+		match, score := "", 0
+		if len(words) == 0 {
+			match, score = "name", 1
+		} else if ns := nameScore(fold(name), words, whole); ns > 0 {
+			match, score = "name", ns
+		} else {
+			dir := filepath.Dir(p)
+			m, ok := dirMatch[dir]
+			if !ok {
+				rel, _ := filepath.Rel(root, dir)
+				m = containsAll(fold(filepath.ToSlash(rel)), words)
+				dirMatch[dir] = m
+			}
+			if m {
+				match, score = "folder", 20
+			}
+		}
+		if match == "" && !(contentOn && !isDir && contentKind(name, 0) != "") {
 			return nil
 		}
 		info, err := d.Info()
@@ -136,52 +162,35 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 				return nil
 			}
 		}
-		rel, _ := filepath.Rel(root, p)
-		h := Hit{Path: "/" + filepath.ToSlash(rel), Name: d.Name(), IsDir: isDir, Size: size, MTime: mt}
-		if len(words) == 0 {
-			h.Match, h.score = "name", 1
-		} else if sc := nameScore(fold(d.Name()), words, whole); sc > 0 {
-			h.Match, h.score = "name", sc
-		} else if containsAll(fold(path.Dir(h.Path)), words) {
-			h.Match, h.score = "folder", 20
-		} else {
-			if o.Content && !isDir && contentKind(d.Name(), size) != "" && len(inside) < maxHits {
-				inside = append(inside, h)
+		snippet := ""
+		if match == "" {
+			// Look inside, within the time and read budget.
+			if contentKind(name, size) == "" {
+				return nil
 			}
-			return nil
+			if time.Now().After(deadline) || spent > contentBudget {
+				res.ContentPartial = true
+				return nil
+			}
+			text, n := sc.read(p, name, size)
+			spent += n
+			res.ContentScanned++
+			snip, ok := sc.find(text, words)
+			if !ok {
+				return nil
+			}
+			match, score, snippet = "content", 10, snip
 		}
+		rel, _ := filepath.Rel(root, p)
 		res.Total++
 		if len(res.Hits) < maxHits {
-			res.Hits = append(res.Hits, h)
+			res.Hits = append(res.Hits, Hit{Path: "/" + filepath.ToSlash(rel), Name: name, IsDir: isDir, Size: size, MTime: mt,
+				Match: match, Snippet: snippet, score: score})
 		}
 		return nil
 	})
 	if err != nil && err != stop {
 		return res, err
-	}
-
-	if len(inside) > 0 && len(words) > 0 {
-		deadline := time.Now().Add(contentTime)
-		var spent int64
-		for i, h := range inside {
-			if ctx.Err() != nil || time.Now().After(deadline) || spent > contentBudget {
-				res.ContentPartial = i < len(inside)
-				break
-			}
-			text, n := readText(filepath.Join(root, filepath.FromSlash(h.Path)), h.Name)
-			spent += n
-			res.ContentScanned++
-			if text == "" {
-				continue
-			}
-			if snip, ok := findInText(text, words); ok {
-				h.Match, h.Snippet, h.score = "content", snip, 10
-				res.Total++
-				if len(res.Hits) < maxHits {
-					res.Hits = append(res.Hits, h)
-				}
-			}
-		}
 	}
 
 	less := map[string]func(a, b Hit) bool{
@@ -247,6 +256,13 @@ func containsAll(s string, words []string) bool {
 // fold lower-cases s and strips accents, keeping one rune per rune so that
 // positions in the folded string map back to the original.
 func fold(s string) string {
+	ascii := true
+	for i := 0; i < len(s) && ascii; i++ {
+		ascii = s[i] < utf8.RuneSelf
+	}
+	if ascii {
+		return strings.ToLower(s) // allocates only if there is a capital
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
@@ -292,23 +308,49 @@ func contentKind(name string, size int64) string {
 	return ""
 }
 
-// readText returns the readable text of a file and the bytes read for it.
+// scanner reads documents for content search, reusing its buffers so that
+// looking inside thousands of files does not allocate for each one.
+type scanner struct {
+	buf, folded, text []byte
+	xml               bytes.Buffer
+}
+
+// read returns the readable text of a file (valid until the next call) and
+// the bytes read for it.
+func (sc *scanner) read(abs, name string, size int64) ([]byte, int64) {
+	switch contentKind(name, size) {
+	case "text":
+		f, err := os.Open(abs)
+		if err != nil {
+			return nil, 0
+		}
+		defer f.Close()
+		if int64(cap(sc.buf)) < size {
+			sc.buf = make([]byte, size)
+		}
+		b := sc.buf[:size]
+		n, _ := io.ReadFull(f, b)
+		b = b[:n]
+		head := b[:min(len(b), 8192)]
+		if bytes.IndexByte(head, 0) >= 0 || !utf8.Valid(head) && !mostlyText(b) {
+			return nil, int64(n)
+		}
+		return b, int64(n)
+	case "office":
+		return sc.office(abs)
+	}
+	return nil, 0
+}
+
+// readText is read with a throwaway scanner (for tests and one-offs).
 func readText(abs, name string) (string, int64) {
 	fi, err := os.Stat(abs)
 	if err != nil {
 		return "", 0
 	}
-	switch contentKind(name, fi.Size()) {
-	case "text":
-		b, err := os.ReadFile(abs)
-		if err != nil || bytes.IndexByte(b[:min(len(b), 8192)], 0) >= 0 || !utf8.Valid(b[:min(len(b), 8192)]) && !mostlyText(b) {
-			return "", int64(len(b))
-		}
-		return string(b), int64(len(b))
-	case "office":
-		return officeText(abs)
-	}
-	return "", 0
+	var sc scanner
+	b, n := sc.read(abs, name, fi.Size())
+	return string(b), n
 }
 
 func mostlyText(b []byte) bool {
@@ -322,15 +364,16 @@ func mostlyText(b []byte) bool {
 	return bad*20 < len(b)
 }
 
-// officeText pulls the text out of Word/Excel/PowerPoint and OpenDocument
-// files, which are zip archives of XML.
-func officeText(abs string) (string, int64) {
+// office pulls the text out of Word/Excel/PowerPoint and OpenDocument
+// files, which are zip archives of XML. The result lives in the scanner's
+// buffers until the next read.
+func (sc *scanner) office(abs string) ([]byte, int64) {
 	zr, err := zip.OpenReader(abs)
 	if err != nil {
-		return "", 0
+		return nil, 0
 	}
 	defer zr.Close()
-	var out strings.Builder
+	sc.text = sc.text[:0]
 	var read int64
 	for _, f := range zr.File {
 		n := f.Name
@@ -344,43 +387,99 @@ func officeText(abs string) (string, int64) {
 		if err != nil {
 			continue
 		}
-		b, _ := io.ReadAll(io.LimitReader(rc, maxOfficeText-read))
+		sc.xml.Reset()
+		m, _ := sc.xml.ReadFrom(io.LimitReader(rc, maxOfficeText-read))
 		rc.Close()
-		read += int64(len(b))
-		stripTags(&out, b)
-		out.WriteByte('\n')
+		read += m
+		sc.text = stripTags(sc.text, sc.xml.Bytes())
+		sc.text = append(sc.text, '\n')
 	}
-	return html.UnescapeString(out.String()), read
+	return sc.text, read
 }
 
-// stripTags writes the text between XML tags, with a space where tags were.
-func stripTags(out *strings.Builder, b []byte) {
+// officeText is office with a throwaway scanner.
+func officeText(abs string) (string, int64) {
+	var sc scanner
+	b, n := sc.office(abs)
+	return string(b), n
+}
+
+// stripTags appends the text between XML tags to dst, with a space where
+// tags were and XML character references decoded.
+func stripTags(dst, b []byte) []byte {
 	in := false
 	space := true
-	for _, c := range b {
+	for i := 0; i < len(b); i++ {
+		c := b[i]
 		switch {
 		case c == '<':
 			in = true
 		case c == '>':
 			in = false
 			if !space {
-				out.WriteByte(' ')
+				dst = append(dst, ' ')
 				space = true
 			}
-		case !in:
-			out.WriteByte(c)
+		case in:
+		case c == '&':
+			if r, n := xmlEntity(b[i:]); n > 0 {
+				dst = utf8.AppendRune(dst, r)
+				i += n - 1
+			} else {
+				dst = append(dst, c)
+			}
+			space = false
+		default:
+			dst = append(dst, c)
 			space = c == ' '
 		}
 	}
+	return dst
 }
 
-// findInText reports whether every word occurs in text and returns about
-// 140 characters around the first word.
-func findInText(text string, words []string) (string, bool) {
-	f := fold(text)
+// xmlEntity decodes &amp; &lt; &gt; &quot; &apos; &#NN; and &#xNN; at the
+// start of b, returning the rune and how many bytes it took (0 = none).
+func xmlEntity(b []byte) (rune, int) {
+	end := bytes.IndexByte(b[:min(len(b), 12)], ';')
+	if end < 2 {
+		return 0, 0
+	}
+	name := string(b[1:end])
+	switch name {
+	case "amp":
+		return '&', end + 1
+	case "lt":
+		return '<', end + 1
+	case "gt":
+		return '>', end + 1
+	case "quot":
+		return '"', end + 1
+	case "apos":
+		return '\'', end + 1
+	}
+	if name[0] == '#' {
+		base, digits := 10, name[1:]
+		if len(digits) > 0 && (digits[0] == 'x' || digits[0] == 'X') {
+			base, digits = 16, digits[1:]
+		}
+		if v, err := strconv.ParseUint(digits, base, 32); err == nil && v > 0 && v <= unicode.MaxRune {
+			return rune(v), end + 1
+		}
+	}
+	return 0, 0
+}
+
+// find reports whether every word occurs in text and returns about 140
+// characters around the first one.
+func (sc *scanner) find(text []byte, words []string) (string, bool) {
+	if len(text) == 0 {
+		return "", false
+	}
+	sc.folded = foldBytes(sc.folded[:0], text)
+	f := sc.folded
 	first := -1
 	for _, w := range words {
-		i := strings.Index(f, w)
+		i := bytes.Index(f, []byte(w))
 		if i < 0 {
 			return "", false
 		}
@@ -388,22 +487,48 @@ func findInText(text string, words []string) (string, bool) {
 			first = i
 		}
 	}
-	at := utf8.RuneCountInString(f[:first])
+	at := utf8.RuneCount(f[:first])
 	from := max(0, at-50)
+	// only the window is turned into a string
 	snip := runeSlice(text, from, at+90)
-	snip = strings.Join(strings.Fields(snip), " ")
+	more := len(text) > len(snip) && utf8.RuneCount(text) > at+90
+	out := strings.Join(strings.Fields(string(snip)), " ")
 	if from > 0 {
-		snip = "…" + snip
+		out = "…" + out
 	}
-	if at+90 < utf8.RuneCountInString(text) {
-		snip += "…"
+	if more {
+		out += "…"
 	}
-	return snip, true
+	return out, true
 }
 
-func runeSlice(s string, from, to int) string {
-	i, start, end := 0, -1, len(s)
-	for bi := range s {
+func findInText(text string, words []string) (string, bool) {
+	var sc scanner
+	return sc.find([]byte(text), words)
+}
+
+// foldBytes appends the folded form of b to dst, one rune for one rune.
+func foldBytes(dst, b []byte) []byte {
+	for len(b) > 0 {
+		c := b[0]
+		if c < utf8.RuneSelf {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			dst = append(dst, c)
+			b = b[1:]
+			continue
+		}
+		r, n := utf8.DecodeRune(b)
+		dst = utf8.AppendRune(dst, foldRune(r))
+		b = b[n:]
+	}
+	return dst
+}
+
+func runeSlice(b []byte, from, to int) []byte {
+	i, start, end := 0, -1, len(b)
+	for bi := 0; bi < len(b); {
 		if i == from {
 			start = bi
 		}
@@ -411,10 +536,12 @@ func runeSlice(s string, from, to int) string {
 			end = bi
 			break
 		}
+		_, n := utf8.DecodeRune(b[bi:])
+		bi += n
 		i++
 	}
 	if start < 0 {
-		return ""
+		return nil
 	}
-	return s[start:end]
+	return b[start:end]
 }

@@ -128,7 +128,7 @@ func (s *Server) Handler() http.Handler {
 	// talks to /dav/; answer like a DAV server so mapping a drive works.
 	mux.HandleFunc("OPTIONS /{$}", dav.RootOptions)
 
-	return s.securityHeaders(s.csrf(mux))
+	return newIdleTrim().wrap(s.securityHeaders(s.csrf(mux)))
 }
 
 // page serves an HTML page; protected pages redirect to /login when logged out.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func searchTree(t *testing.T) (*Service, string) {
 	f, _ := os.Create(filepath.Join(root, "Work", "Contract.docx"))
 	zw := zip.NewWriter(f)
 	x, _ := zw.Create("word/document.xml")
-	x.Write([]byte(`<w:document><w:body><w:p><w:r><w:t>The tenant pays the d&eacute;posit</w:t></w:r></w:p><w:p><w:r><w:t>before moving in.</w:t></w:r></w:p></w:body></w:document>`))
+	x.Write([]byte(`<w:document><w:body><w:p><w:r><w:t>The tenant pays the d&#233;posit &amp; fees</w:t></w:r></w:p><w:p><w:r><w:t>before moving in.</w:t></w:r></w:p></w:body></w:document>`))
 	zw.Close()
 	f.Close()
 	return s, root
@@ -147,5 +148,33 @@ func TestFindInTextSnippet(t *testing.T) {
 	snip, ok := findInText(text, []string{"unicode"})
 	if !ok || !strings.Contains(snip, "Ünïcode") || !strings.HasPrefix(snip, "…") || !strings.HasSuffix(snip, "…") {
 		t.Fatalf("snippet %q", snip)
+	}
+}
+
+// Content search used to collect at most 5000 candidates and silently skip
+// the rest; now every file is looked at (within the time budget).
+func TestSearchInsideManyFiles(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for i := 0; i < 6000; i++ {
+		d := filepath.Join(root, "a", strings.Repeat("x", 1+i%30))
+		os.MkdirAll(d, 0o750)
+		os.WriteFile(filepath.Join(d, strconv.Itoa(i)+".txt"), []byte("nothing to see"), 0o640)
+	}
+	os.MkdirAll(filepath.Join(root, "z"), 0o750)
+	os.WriteFile(filepath.Join(root, "z", "last.md"), []byte("the needle is here"), 0o640)
+	r, err := s.Search(context.Background(), root, SearchOptions{Query: "needle", Content: true})
+	if err != nil || r.Total != 1 || r.ContentScanned != 6001 || r.ContentPartial {
+		t.Fatalf("got %d hits, scanned %d, partial %v, %v", r.Total, r.ContentScanned, r.ContentPartial, err)
+	}
+}
+
+func TestXMLEntities(t *testing.T) {
+	got := string(stripTags(nil, []byte(`<a>Tom &amp; Jerry &lt;3 &#233;t&#xE9; &bogus; &</a><b>x</b>`)))
+	if got != "Tom & Jerry <3 été &bogus; & x " {
+		t.Fatalf("%q", got)
 	}
 }
