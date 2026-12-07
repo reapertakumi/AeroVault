@@ -1,0 +1,245 @@
+package app.aerovault;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.security.cert.X509Certificate;
+
+/** AeroVault's web app in a web view, plus what only an app can do. */
+public class MainActivity extends Activity {
+    private static final int PICK_FILES = 1;
+
+    private WebView web;
+    private LinearLayout offline;
+    private TextView offlineText;
+    private ValueCallback<Uri[]> fileCallback;
+    private String loaded = "";
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (Prefs.server(this).isEmpty()) {
+            startActivity(new Intent(this, SetupActivity.class));
+            finish();
+            return;
+        }
+        Notify.channels(this);
+        buildViews();
+        if (b != null) web.restoreState(b);
+        if (web.getUrl() == null) load();
+        BackupScheduler.apply(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (web != null && !Prefs.server(this).equals(loaded)) load(); // server changed
+    }
+
+    private void load() {
+        loaded = Prefs.server(this);
+        offline.setVisibility(View.GONE);
+        web.loadUrl(loaded + "/");
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void buildViews() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.bg));
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.bg));
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        offline = new LinearLayout(this);
+        offline.setOrientation(LinearLayout.VERTICAL);
+        offline.setGravity(Gravity.CENTER);
+        offline.setPadding(64, 64, 64, 64);
+        offline.setBackgroundColor(getColor(R.color.bg));
+        offlineText = new TextView(this);
+        offlineText.setTextColor(getColor(R.color.text));
+        offlineText.setTextSize(16);
+        offlineText.setGravity(Gravity.CENTER);
+        Button retry = new Button(this);
+        retry.setText("Try again");
+        retry.setOnClickListener(v -> load());
+        Button change = new Button(this);
+        change.setText("Change server");
+        change.setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
+        offline.addView(offlineText);
+        offline.addView(retry);
+        offline.addView(change);
+        offline.setVisibility(View.GONE);
+        root.addView(offline, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setUserAgentString(s.getUserAgentString() + Net.UA_TAG);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.addJavascriptInterface(new Bridge(), "AeroVaultApp");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                Uri home = Uri.parse(Prefs.server(MainActivity.this));
+                if (sameOrigin(u, home)) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u)); // other sites open in the browser
+                } catch (ActivityNotFoundException ignored) {
+                }
+                return true;
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                X509Certificate cert = error.getCertificate() == null ? null : error.getCertificate().getX509Certificate();
+                if (cert != null && Net.pinned(MainActivity.this, cert)) handler.proceed();
+                else {
+                    handler.cancel();
+                    showOffline("The server's certificate is not the one you trusted. If you renewed it on the Pi, choose Change server and trust it again.");
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (req.isForMainFrame()) {
+                    showOffline("Can't reach AeroVault at " + Prefs.server(MainActivity.this)
+                            + ".\n\nAre you on your home Wi-Fi (or is Tailscale on)? Is the Pi running?\n\nPhoto backup keeps waiting and uploads as soon as it can.");
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                Intent i = params.createIntent();
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try {
+                    startActivityForResult(i, PICK_FILES);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+            }
+        });
+
+        web.setDownloadListener((url, userAgent, disposition, mime, length) -> {
+            if (url.startsWith("blob:") || url.startsWith("data:")) {
+                Toast.makeText(this, "Use Copy for this one: the app cannot save it as a file.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Downloads.start(getApplicationContext(), url, disposition, mime);
+            Toast.makeText(this, "Downloading…", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    static boolean sameOrigin(Uri a, Uri b) {
+        return a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost()) && port(a) == port(b);
+    }
+
+    private static int port(Uri u) {
+        if (u.getPort() > 0) return u.getPort();
+        return "https".equals(u.getScheme()) ? 443 : 80;
+    }
+
+    private void showOffline(String msg) {
+        offlineText.setText(msg);
+        offline.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == PICK_FILES && fileCallback != null) {
+            Uri[] picked = WebChromeClient.FileChooserParams.parseResult(res, data);
+            if (picked == null && data != null && data.getClipData() != null) {
+                int n = data.getClipData().getItemCount();
+                picked = new Uri[n];
+                for (int i = 0; i < n; i++) picked[i] = data.getClipData().getItemAt(i).getUri();
+            }
+            fileCallback.onReceiveValue(picked);
+            fileCallback = null;
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null) web.saveState(out);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web != null && offline.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    /** What the web app can ask of the phone app (window.AeroVaultApp). */
+    private final class Bridge {
+        @JavascriptInterface
+        public void openBackup() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, BackupActivity.class)));
+        }
+
+        @JavascriptInterface
+        public void changeServer() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, SetupActivity.class)));
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return BuildConfig.VERSION_NAME;
+        }
+    }
+
+}

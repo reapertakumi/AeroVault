@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CI sets these: version from the build number, and the release key from
+// repository secrets. Without a key the APK is signed with a debug key
+// (fine for trying it, but then an update needs an uninstall first).
+def keystore = System.getenv("ANDROID_KEYSTORE")
+
+android {
+    namespace 'app.aerovault'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.aerovault"
+        minSdk 29
+        targetSdk 34
+        versionCode((System.getenv("APP_VERSION_CODE") ?: "1").toInteger())
+        versionName System.getenv("APP_VERSION_NAME") ?: "1.0-dev"
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias "aerovault"
+                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+}
+
+dependencies {
+    implementation 'androidx.work:work-runtime:2.10.0'
+}

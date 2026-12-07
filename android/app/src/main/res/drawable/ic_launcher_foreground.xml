@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the AeroVault cloud, from the web app's favicon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2"
+        android:scaleY="2"
+        android:translateX="22"
+        android:translateY="24">
+        <path
+            android:fillColor="#4F8CFF"
+            android:pathData="M9,22a5,5 0,0 1,0.6,-9.97A7,7 0,0 1,23 13a4.5,4.5 0,0 1,0 9z" />
+    </group>
+</vector>

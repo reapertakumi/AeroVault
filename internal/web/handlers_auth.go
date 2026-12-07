@@ -148,6 +148,15 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	used, _ := s.Files.Usage(u.ID)
 	prefs, _ := s.Store.Prefs(u.ID)
 	out := map[string]any{"user": u, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
+	// renew the cookie: the session lives 30 days after its last use, and
+	// the cookie should too (the phone app stays signed in for its backup)
+	if tok := s.sessionToken(r); tok != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name: cookieName, Value: tok, Path: "/",
+			MaxAge: int(auth.SessionTTL.Seconds()), HttpOnly: true,
+			Secure: s.secure(r), SameSite: http.SameSiteStrictMode,
+		})
+	}
 	if n := s.Store.FailedSinceLastLogin(u.ID); n > 0 {
 		out["failedLogins"] = n // failed sign-ins while you were away
 	}

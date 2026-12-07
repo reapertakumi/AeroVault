@@ -2759,6 +2759,16 @@
     openSettings();
   }
 
+  // ---------- phone app ----------
+  // Inside the Android app, window.AeroVaultApp opens the native screens; in
+  // Android browsers, offer the app.
+  if (window.AeroVaultApp) {
+    $('nav-backup').classList.remove('hidden');
+    $('nav-backup').onclick = (e) => { e.preventDefault(); closeSidebar(); window.AeroVaultApp.openBackup(); };
+  } else if (/Android/.test(navigator.userAgent)) {
+    $('nav-app').classList.remove('hidden');
+  }
+
   // ---------- boot ----------
   loadMe().then(() => { route(); if (me.isAdmin) loadUpdate(false); }).catch(() => {});
 })();
