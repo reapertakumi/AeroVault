@@ -108,7 +108,19 @@
     [/^(shared?|public|family)$/i, 'folder-shared'],
     [/^(projects?|code|src|dev|repos?)$/i, 'folder-src'],
   ];
-  function iconFor(name, isDir) {
+  // Folder colours and icons the user can choose ("Color & icon…"), after Crumbs.
+  const FOLDER_COLORS = ['', '#8e8e93', '#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#a07553'];
+  const FOLDER_ICONS = ['', 'image', 'film', 'music', 'file-text', 'code', 'briefcase', 'archive', 'heart', 'star', 'book-open',
+    'gamepad-2', 'camera', 'graduation-cap', 'plane', 'house', 'wallet', 'lock', 'package', 'car', 'dumbbell', 'utensils',
+    'gift', 'globe', 'users', 'cloud', 'download', 'monitor'];
+  function styledFolder(color, ic) {
+    const s = el('span', { class: 'fstyle' }, ficon('folder-tint'));
+    if (color) s.style.setProperty('--tint', color);
+    if (ic) s.append(icon(ic));
+    return s;
+  }
+  function iconFor(name, isDir, f) {
+    if (isDir && f && (f.color || f.icon)) return styledFolder(f.color, f.icon);
     if (isDir) {
       for (const [re, ic] of FOLDER_ICON) if (re.test(name)) return ficon(ic);
       return ficon('folder');
@@ -117,10 +129,12 @@
   }
 
   // ---------- toasts / api / modal ----------
-  function toast(msg, isErr) {
+  // action: { label, run } adds a button, e.g. Undo after a delete
+  function toast(msg, isErr, action) {
     const t = el('div', { class: 'toast' + (isErr ? ' err' : '') }, icon(isErr ? 'info' : 'check'), el('span', {}, msg));
+    if (action) t.append(el('button', { class: 't-act', onclick: () => { t.remove(); action.run(); } }, action.label));
     $('toasts').append(t);
-    setTimeout(() => t.remove(), isErr ? 5000 : 3000);
+    setTimeout(() => t.remove(), action ? 8000 : isErr ? 5000 : 3000);
   }
 
   async function api(method, url, body) {
@@ -185,15 +199,20 @@
   addEventListener('resize', closeMenu);
 
   // ---------- session ----------
+  let meInfo = {};
   async function loadMe() {
     const d = await api('GET', '/api/me');
+    meInfo = d;
     me = d.user;
+    if (d.prefs && Object.keys(d.prefs).length) window.avTheme.apply(d.prefs);
     $('whoami').textContent = me.username;
     $('avatar').textContent = me.username.slice(0, 1);
     $('role').textContent = me.isAdmin ? 'Administrator' : 'User';
     $('nav-admin').classList.toggle('hidden', !me.isAdmin);
     const used = d.usedBytes || 0;
-    $('usage').textContent = me.quotaBytes ? `${fmtSize(used)} of ${fmtSize(me.quotaBytes)} used` : `${fmtSize(used)} used`;
+    $('usage').textContent = (me.quotaBytes ? `${fmtSize(used)} of ${fmtSize(me.quotaBytes)} used` : `${fmtSize(used)} used`) +
+      (d.trashBytes ? ` · ${fmtSize(d.trashBytes)} in trash` : '');
+    refreshTrashCount();
     const pct = me.quotaBytes ? Math.min(100, (used / me.quotaBytes) * 100) : Math.min(100, 4 + Math.log10(1 + used / 1e6) * 14);
     $('usage-bar').style.width = pct + '%';
     $('usage-bar').classList.toggle('full', me.quotaBytes && pct > 90);
@@ -201,6 +220,7 @@
 
   $('btn-logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
   $('btn-password').onclick = async () => {
+    $('settings').close();
     const v = await modal({ title: 'Change password', fields: [
       { id: 'cur', label: 'Current password', type: 'password' },
       { id: 'n1', label: 'New password (min 8 characters)', type: 'password' },
@@ -212,6 +232,7 @@
   };
 
   // ---------- routing ----------
+  const VIEWS = ['files', 'search', 'photos', 'connect', 'trash', 'admin'];
   function route() {
     const h = location.hash || '#/files/';
     closeSidebar();
@@ -225,12 +246,13 @@
       loadFiles();
     } else if (h === '#/photos') { show('photos'); loadPhotos(); }
     else if (h === '#/connect') { show('connect'); renderConnect(); }
+    else if (h === '#/trash') { show('trash'); loadTrash(); }
     else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadUsers(); loadBackups(); }
     else location.hash = '#/files/';
   }
   function show(v) {
     view = v;
-    for (const s of ['files', 'search', 'photos', 'connect', 'admin']) $('view-' + s).classList.toggle('hidden', s !== v);
+    for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== v);
     document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
     const canUpload = v === 'files';
     $('btn-mkdir').classList.toggle('hidden', !canUpload);
@@ -337,7 +359,8 @@
 
   function tile(f) {
     const p = join(cwd, f.name);
-    const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir));
+    const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir, f));
+    if (f.color) thumb.style.setProperty('--tint', f.color);
     if (!f.isDir) addPreview(thumb, f, p);
     const e = ext(f.name);
     if (!f.isDir && e && kindOf(f.name) !== 'image' && kindOf(f.name) !== 'video') thumb.append(el('span', { class: 'badge-kind' }, e.slice(0, 5)));
@@ -352,7 +375,7 @@
 
   function row(f) {
     const p = join(cwd, f.name);
-    const mini = el('div', { class: 'mini' }, iconFor(f.name, f.isDir));
+    const mini = el('div', { class: 'mini' }, iconFor(f.name, f.isDir, f));
     if (!f.isDir) addPreview(mini, f, p);
     const r = el('div', { class: 'row' + (selected.has(p) ? ' sel' : ''), 'data-path': p, draggable: 'true' },
       el('span', { class: 'tick', title: 'Select' }, icon('check')),
@@ -413,6 +436,7 @@
       '-',
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
+      f.isDir && { icon: 'palette', label: 'Color & icon…', run: () => editStyle(f, p) },
       { icon: 'check', label: selected.has(p) ? 'Deselect' : 'Select', run: () => toggleSel(p) },
       '-',
       { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([p]) },
@@ -485,19 +509,27 @@
     } catch (e) { toast(e.message, true); return false; }
   }
 
+  // Deleting moves things to the trash; the toast offers Undo.
   async function deletePaths(paths) {
-    const one = paths.length === 1;
-    const v = await modal({ title: one ? `Delete "${base(paths[0])}"?` : `Delete ${paths.length} items?`,
-      text: 'This permanently deletes ' + (one ? 'it' : 'them') + ', including everything inside folders. Backups are not affected.', ok: 'Delete', danger: true });
-    if (!v) return false;
-    try {
-      await api('POST', '/api/files/delete', { paths });
-      for (const p of paths) selected.delete(p);
-      toast(one ? 'Deleted' : `Deleted ${paths.length} items`);
-      refreshCurrent();
-      loadMe();
-      return true;
-    } catch (e) { toast(e.message, true); return false; }
+    let d;
+    try { d = await api('POST', '/api/files/delete', { paths }); }
+    catch (e) { toast(e.message, true); refreshCurrent(); loadMe(); return false; }
+    for (const p of paths) selected.delete(p);
+    const ids = (d.trashed || []).map((t) => t.id);
+    toast(paths.length === 1 ? `Moved "${base(paths[0])}" to trash` : `Moved ${paths.length} items to trash`, false,
+      ids.length && { label: 'Undo', run: () => restoreTrash(ids, true) });
+    refreshCurrent();
+    loadMe();
+    return true;
+  }
+  async function restoreTrash(ids, undo) {
+    let d;
+    try { d = await api('POST', '/api/trash/restore', { ids }); } catch (e) { return toast(e.message, true); }
+    const renamed = (d.paths || []).filter((p) => / \(restored( \d+)?\)(\.[^/]*)?$/.test(p));
+    toast(renamed.length ? `Restored as "${base(renamed[0])}"${renamed.length > 1 ? ` and ${renamed.length - 1} more` : ''}` :
+      undo ? 'Restored' : `Restored ${ids.length} item${ids.length > 1 ? 's' : ''}`);
+    if (view === 'trash') loadTrash(); else refreshCurrent();
+    loadMe();
   }
 
   async function moveTo(paths, dest) {
@@ -512,6 +544,7 @@
 
   function refreshCurrent() {
     if (view === 'files') loadFiles();
+    else if (view === 'trash') loadTrash();
     else if (view === 'photos') loadPhotos();
     else if (view === 'search') runSearch($('search').value);
   }
@@ -542,7 +575,7 @@
     list.replaceChildren(...dirs.map((f) => {
       const dp = join(p, f.name);
       const disabled = pickerMoving.includes(dp);
-      return el('button', { type: 'button', disabled, onclick: () => pickerGo(dp) }, iconFor(f.name, true), f.name);
+      return el('button', { type: 'button', disabled, onclick: () => pickerGo(dp) }, iconFor(f.name, true, f), f.name);
     }));
     if (!dirs.length) list.append(el('div', { class: 'none' }, 'No folders here'));
     const blocked = pickerMoving.some((m) => p === m || p.startsWith(m + '/'));
@@ -583,7 +616,7 @@
     const seq = ++searchSeq;
     if (view !== 'search') {
       view = 'search';
-      for (const s of ['files', 'search', 'photos', 'connect', 'admin']) $('view-' + s).classList.toggle('hidden', s !== 'search');
+      for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== 'search');
       updateSelbar();
     }
     $('search-title').textContent = `“${v}”`;
@@ -848,13 +881,133 @@
     if (Math.abs(dx) > 60) vGo(dx < 0 ? 1 : -1);
   });
 
+  // ---------- trash ----------
+  async function refreshTrashCount() {
+    try {
+      const d = await api('GET', '/api/trash');
+      $('trash-count').textContent = d.items.length;
+      $('trash-count').classList.toggle('hidden', !d.items.length);
+      return d;
+    } catch { return null; }
+  }
+  async function loadTrash() {
+    document.title = 'Trash · AeroVault';
+    const d = await refreshTrashCount();
+    if (!d || view !== 'trash') return;
+    $('trash-note').textContent = `Deleted items stay here for ${d.days} days, then they are removed for good. They still count towards your storage.`;
+    const total = d.items.reduce((n, t) => n + t.size, 0);
+    $('trash-sum').textContent = d.items.length ? `${d.items.length} item${d.items.length > 1 ? 's' : ''} · ${fmtSize(total)}` : '';
+    $('trash-empty').classList.toggle('hidden', d.items.length > 0);
+    $('trash-items').classList.toggle('hidden', !d.items.length);
+    $('btn-empty-trash').classList.toggle('hidden', !d.items.length);
+    $('trash-items').replaceChildren(...d.items.map((t) => {
+      const left = Math.max(0, Math.ceil(d.days - (Date.now() / 1000 - t.deletedAt) / 86400));
+      const r = el('div', { class: 'row' },
+        el('div', { class: 'mini' }, iconFor(t.name, t.isDir)),
+        el('div', { class: 'grow' }, el('div', { class: 'name', title: t.name }, t.name),
+          el('div', { class: 'path', title: t.origPath }, 'From ' + (parent(t.origPath) === '/' ? 'My files' : parent(t.origPath)))),
+        el('div', { class: 'c' }, t.isDir ? 'Folder · ' + fmtSize(t.size) : fmtSize(t.size)),
+        el('div', { class: 'c date', title: dateTimeFmt.format(new Date(t.deletedAt * 1000)) },
+          fmtDate(t.deletedAt) + ' · ' + (left <= 1 ? 'last day' : left + ' days left')),
+        el('div', { class: 'acts' },
+          el('button', { class: 'icon-btn', title: 'Restore', onclick: () => restoreTrash([t.id]) }, icon('undo-2')),
+          el('button', { class: 'icon-btn danger', title: 'Delete forever', onclick: () => deleteForever(t) }, icon('trash-2'))));
+      r.oncontextmenu = (e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { icon: 'undo-2', label: 'Restore', run: () => restoreTrash([t.id]) },
+          '-',
+          { icon: 'trash-2', label: 'Delete forever', danger: true, run: () => deleteForever(t) },
+        ]);
+      };
+      return r;
+    }));
+  }
+  async function deleteForever(t) {
+    const v = await modal({ title: `Delete "${t.name}" forever?`, text: 'This cannot be undone. Backups are not affected.', ok: 'Delete forever', danger: true });
+    if (!v) return;
+    try { await api('POST', '/api/trash/delete', { ids: [t.id] }); toast('Deleted forever'); }
+    catch (e) { toast(e.message, true); }
+    loadTrash(); loadMe();
+  }
+  $('btn-empty-trash').onclick = async () => {
+    const v = await modal({ title: 'Empty trash?', text: 'Everything in the trash is deleted for good. This cannot be undone.', ok: 'Empty trash', danger: true });
+    if (!v) return;
+    try { await api('POST', '/api/trash/empty'); toast('Trash emptied'); }
+    catch (e) { toast(e.message, true); }
+    loadTrash(); loadMe();
+  };
+
+  // ---------- settings (theme & accent, saved to the account) ----------
+  const ACCENTS = ['#4f8cff', '#3e63dd', '#8e4ec6', '#d6409f', '#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#a07553'];
+  let prefsTimer;
+  function setPref(k, v) {
+    const p = { ...window.avTheme.prefs, [k]: v };
+    if (v == null || v === '') delete p[k];
+    window.avTheme.apply(p);
+    renderSettings();
+    clearTimeout(prefsTimer);
+    prefsTimer = setTimeout(() => api('PUT', '/api/me/prefs', window.avTheme.prefs).catch((e) => toast(e.message, true)), 300);
+  }
+  function renderSettings() {
+    const p = window.avTheme.prefs;
+    const theme = p.theme || 'dark';
+    $('set-theme').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === theme));
+    const cur = (p.accent || ACCENTS[0]).toLowerCase();
+    $('set-accent').replaceChildren(...ACCENTS.map((c, i) => {
+      const b = el('button', { type: 'button', class: 'swatch' + (c === cur ? ' on' : ''), title: i ? c : 'Blue (default)',
+        onclick: () => setPref('accent', i ? c : '') });
+      b.style.setProperty('--c', c);
+      return b;
+    }));
+  }
+  $('set-theme').querySelectorAll('button').forEach((b) => { b.onclick = () => setPref('theme', b.dataset.v === 'dark' ? '' : b.dataset.v); });
+  $('btn-settings').onclick = () => { closeSidebar(); renderSettings(); $('settings').showModal(); };
+
+  // ---------- folder colour & icon ----------
+  let fsState = null;
+  function renderStyleDialog() {
+    const { color, icon: ic } = fsState;
+    $('fs-preview').replaceChildren(styledFolder(color, ic));
+    $('fs-colors').replaceChildren(...FOLDER_COLORS.map((c) => {
+      const b = el('button', { type: 'button', class: 'swatch' + (c === color ? ' on' : ''), title: c || 'Default',
+        onclick: () => { fsState.color = c; renderStyleDialog(); } }, c ? null : icon('ban'));
+      if (c) b.style.setProperty('--c', c);
+      return b;
+    }));
+    $('fs-icons').replaceChildren(...FOLDER_ICONS.map((n) => el('button', { type: 'button', class: n === ic ? 'on' : '', title: n || 'No icon',
+      onclick: () => { fsState.icon = n; renderStyleDialog(); } }, icon(n || 'ban'))));
+  }
+  function editStyle(f, p) {
+    fsState = { color: f.color || '', icon: f.icon || '' };
+    $('fs-name').textContent = f.name;
+    renderStyleDialog();
+    const d = $('fstyle');
+    d.returnValue = '';
+    d.showModal();
+    d.addEventListener('close', async () => {
+      if (d.returnValue !== 'ok') return;
+      if (fsState.color === (f.color || '') && fsState.icon === (f.icon || '')) return;
+      try { await api('POST', '/api/folders/style', { path: p, color: fsState.color, icon: fsState.icon }); refreshCurrent(); }
+      catch (e) { toast(e.message, true); }
+    }, { once: true });
+  }
+  $('fs-reset').onclick = () => { fsState = { color: '', icon: '' }; renderStyleDialog(); };
+
   // ---------- WebDAV page ----------
   function renderConnect() {
     document.title = 'WebDAV · AeroVault';
     const url = location.origin + '/dav/';
     $('dav-url').textContent = url;
     $('dav-user').textContent = me ? me.username : '';
-    $('dav-win-note').classList.toggle('hidden', location.protocol === 'https:');
+    const secure = location.protocol === 'https:';
+    const httpsURL = meInfo.httpsPort ? `https://${location.hostname}${String(meInfo.httpsPort) === '443' ? '' : ':' + meInfo.httpsPort}/dav/` : '';
+    $('dav-win-note').classList.toggle('hidden', secure || !!httpsURL);
+    $('dav-https').classList.toggle('hidden', !httpsURL || (secure && !meInfo.httpsSelfSigned));
+    $('dav-https-url').parentElement.classList.toggle('hidden', secure);
+    $('dav-https-url').textContent = httpsURL;
+    $('dav-https-copy').onclick = () => copy(httpsURL);
+    $('dav-cert-help').classList.toggle('hidden', !meInfo.httpsSelfSigned);
     const rc = `rclone config create aerovault webdav url=${url} vendor=other user=${me ? me.username : 'USER'} pass=$(rclone obscure 'YOUR-PASSWORD')`;
     $('dav-rclone').textContent = rc + '\n\nrclone ls aerovault:';
     $('dav-copy').onclick = () => copy(url);

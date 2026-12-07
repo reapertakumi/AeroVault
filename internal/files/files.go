@@ -30,6 +30,8 @@ type Service struct {
 
 	usageMu sync.Mutex
 	usage   map[int64]usageEntry
+
+	extraUsage func(userID int64) int64 // bytes held elsewhere (the trash)
 }
 
 type usageEntry struct {
@@ -42,6 +44,8 @@ type Entry struct {
 	IsDir   bool   `json:"isDir"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime"`
+	Color   string `json:"color,omitempty"` // folders: chosen color
+	Icon    string `json:"icon,omitempty"`  // folders: chosen icon
 }
 
 func New(dataDir string) (*Service, error) {
@@ -217,6 +221,9 @@ func (s *Service) Usage(userID int64) (int64, error) {
 		}
 		return nil
 	})
+	if s.extraUsage != nil {
+		total += s.extraUsage(userID)
+	}
 	s.usageMu.Lock()
 	s.usage[userID] = usageEntry{bytes: total, at: time.Now()}
 	s.usageMu.Unlock()

@@ -137,8 +137,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("thumbnails: %v", err)
 	}
+	styles := files.NewStyles(database)
+	trash := files.NewTrash(database, fsvc, styles)
+	go func() { // empty old trash: at start, then hourly
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			trash.Purge(time.Now().AddDate(0, 0, -files.TrashDays))
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc,
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles,
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 	}
 	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)

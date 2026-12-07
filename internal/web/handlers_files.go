@@ -41,6 +41,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	s.styleChildren(userFrom(r).ID, clean, entries)
 	writeJSON(w, http.StatusOK, map[string]any{"path": clean, "entries": entries})
 }
 
@@ -162,9 +163,12 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	s.moveStyles(userFrom(r).ID, req.From, req.To)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// handleDelete moves items to the trash (?forever=1 deletes them for good).
+// It returns the trash items so the UI can offer Undo.
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	root, ok := s.userRoot(w, r)
 	if !ok {
@@ -176,13 +180,30 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	u := userFrom(r)
+	if r.URL.Query().Get("forever") == "1" {
+		for _, p := range req.Paths {
+			if err := s.Files.Delete(u.ID, root, p); err != nil {
+				fileErr(w, err)
+				return
+			}
+			if c, err := files.CleanRel(p); err == nil {
+				s.Styles.Delete(u.ID, c)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"trashed": []files.TrashItem{}})
+		return
+	}
+	trashed := []files.TrashItem{}
 	for _, p := range req.Paths {
-		if err := s.Files.Delete(userFrom(r).ID, root, p); err != nil {
+		it, err := s.Trash.Move(u.ID, root, p)
+		if err != nil {
 			fileErr(w, err)
 			return
 		}
+		trashed = append(trashed, *it)
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"trashed": trashed})
 }
 
 // handleZip streams a folder (?path=) or a selection (?p=...&p=...) as an

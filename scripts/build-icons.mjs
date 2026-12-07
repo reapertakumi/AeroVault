@@ -22,6 +22,11 @@ const LUCIDE = [
   'chevron-left', 'chevron-right', 'ellipsis-vertical', 'check', 'copy', 'play', 'house',
   'arrow-down-up', 'cloud', 'refresh-cw', 'info', 'folder-input', 'plus', 'shield-check',
   'film', 'cloud-upload', 'menu', 'monitor', 'smartphone', 'terminal', 'external-link',
+  'settings', 'sun', 'moon', 'sun-moon', 'rotate-ccw', 'undo-2', 'palette', 'trash', 'ban',
+  // folder icons the user can pick ("Color & icon…")
+  'image', 'music', 'file-text', 'code', 'briefcase', 'heart', 'star', 'book-open', 'gamepad-2',
+  'camera', 'graduation-cap', 'plane', 'wallet', 'lock', 'package', 'car', 'dumbbell',
+  'utensils', 'gift', 'globe',
 ];
 
 const MATERIAL = [
@@ -55,7 +60,14 @@ for (const n of LUCIDE) {
 for (const n of MATERIAL) {
   let svg = readFileSync(join(material, 'icons', n + '.svg'), 'utf8');
   if (RECOLOR[n]) svg = svg.replaceAll(RECOLOR[n][0], RECOLOR[n][1]);
-  out += `<symbol id="m-${n}" viewBox="${viewBox(svg)}">${inner(svg)}</symbol>\n`;
+  // keep a root fill="none": some icons have a full-size background path that must stay invisible
+  const fill = /<svg[^>]*\sfill="none"/.test(svg) ? ' fill="none"' : '';
+  out += `<symbol id="m-${n}" viewBox="${viewBox(svg)}"${fill}>${inner(svg)}</symbol>\n`;
+}
+// A plain folder filled with currentColor, for folders the user gave a colour.
+{
+  const svg = readFileSync(join(material, 'icons', 'folder.svg'), 'utf8').replace(/fill="#[0-9a-fA-F]+"/g, 'fill="currentColor"');
+  out += `<symbol id="m-folder-tint" viewBox="${viewBox(svg)}">${inner(svg)}</symbol>\n`;
 }
 out += '</svg>\n';
 

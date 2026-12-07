@@ -7,6 +7,7 @@ services:
     user: "1000:1000"             # must own ./data and ./backups (default Pi user is 1000)
     ports:
       - "8080:8080"
+      - "8443:8443"               # HTTPS (self-signed unless you give it a certificate)
     volumes:
       - ./data:/data              # database + your files
       - ./backups:/backups        # snapshots (point this at a USB drive if you like)
@@ -14,6 +15,8 @@ services:
       TZ: Europe/Rome             # used for the backup schedule
       AV_BACKUP_TIME: "03:00"     # daily snapshot time, or "off"
       AV_BACKUP_KEEP: "7"         # snapshots to keep
+      AV_TLS_HOSTS: "raspberrypi.local,192.168.1.50"  # names/IPs you open AeroVault with, put in the HTTPS certificate
+      AV_HTTPS_REDIRECT: "false"  # "true" sends every http:// visit to https://
       AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
       AV_TRUST_PROXY: "false"     # set "true" behind a reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
       GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit

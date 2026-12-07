@@ -2,8 +2,15 @@
 package dav
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"strings"
 	"sync"
 
 	"golang.org/x/net/webdav"
@@ -17,6 +24,8 @@ const Prefix = "/dav"
 type Handler struct {
 	Store    *auth.Store
 	Files    *files.Service
+	Trash    *files.Trash
+	Styles   *files.Styles
 	Limiter  *auth.Limiter
 	ClientIP func(*http.Request) string
 
@@ -72,16 +81,82 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut, http.MethodDelete, "MOVE", "COPY":
 		defer h.Files.InvalidateUsage(u.ID)
 	}
+	var fsys webdav.FileSystem = webdav.Dir(root)
+	if h.Trash != nil {
+		fsys = trashFS{Dir: webdav.Dir(root), trash: h.Trash, userID: u.ID, root: root}
+	}
+	sw := &statusWriter{ResponseWriter: w}
 	(&webdav.Handler{
 		Prefix:     Prefix,
-		FileSystem: webdav.Dir(root),
+		FileSystem: fsys,
 		LockSystem: h.lockSystem(u.ID),
 		Logger: func(r *http.Request, err error) {
 			if err != nil && r.Method != "PROPFIND" {
 				log.Printf("webdav %s %s: %v", r.Method, r.URL.Path, err)
 			}
 		},
-	}).ServeHTTP(w, r)
+	}).ServeHTTP(sw, r)
+
+	// A folder moved or renamed over WebDAV keeps its color and icon.
+	if r.Method == "MOVE" && h.Styles != nil && (sw.status == http.StatusCreated || sw.status == http.StatusNoContent) {
+		if d, err := url.Parse(r.Header.Get("Destination")); err == nil {
+			from := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Prefix), "/")
+			to := strings.TrimSuffix(strings.TrimPrefix(d.Path, Prefix), "/")
+			if from != "" && to != "" {
+				h.Styles.Move(u.ID, from, to)
+			}
+		}
+	}
+}
+
+// trashFS is webdav.Dir, except that deleting puts things in the trash.
+// The junk files macOS and Windows scatter around are deleted outright.
+type trashFS struct {
+	webdav.Dir
+	trash  *files.Trash
+	userID int64
+	root   string
+}
+
+func (t trashFS) RemoveAll(ctx context.Context, name string) error {
+	base := path.Base(name)
+	if strings.HasPrefix(base, "._") || strings.HasPrefix(base, "~$") || base == ".DS_Store" ||
+		strings.EqualFold(base, "Thumbs.db") || strings.EqualFold(base, "desktop.ini") {
+		return t.Dir.RemoveAll(ctx, name)
+	}
+	if _, err := t.trash.Move(t.userID, t.root, name); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return os.ErrNotExist
+		}
+		return err
+	}
+	return nil
+}
+
+// statusWriter remembers the response status.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func unauthorized(w http.ResponseWriter) {

@@ -24,6 +24,7 @@ import (
 )
 
 type harness struct {
+	s      *Server
 	t      *testing.T
 	srv    *httptest.Server
 	client *http.Client
@@ -50,15 +51,17 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	styles := files.NewStyles(database)
 	s := &Server{
 		Cfg:   config.Config{DataDir: dir, MaxChunk: 8 << 20},
 		Store: store, Files: fsvc, Uploads: files.NewUploads(fsvc), Thumbs: tsvc, Limiter: auth.NewLimiter(),
+		Trash: files.NewTrash(database, fsvc, styles), Styles: styles,
 		Backups: &backup.Manager{DB: database, FilesDir: fsvc.FilesDir(), BackupDir: filepath.Join(dir, "b"), Keep: 1},
 	}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	jar, _ := cookiejar.New(nil)
-	h := &harness{t: t, srv: ts, client: &http.Client{Jar: jar}, data: dir}
+	h := &harness{s: s, t: t, srv: ts, client: &http.Client{Jar: jar}, data: dir}
 	if r := h.do("POST", "/api/login", `{"username":"alice","password":"alice-password"}`, nil); r.StatusCode != 200 {
 		t.Fatalf("login: %d", r.StatusCode)
 	}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -99,7 +100,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	used, _ := s.Files.Usage(u.ID)
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "usedBytes": used})
+	prefs, _ := s.Store.Prefs(u.ID)
+	out := map[string]any{"user": u, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
+	if s.certPath != "" {
+		out["httpsPort"] = s.Cfg.HTTPSPublicPort
+		out["httpsSelfSigned"] = s.Cfg.TLSCert == ""
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -241,6 +248,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		s.Files.DeleteUserFiles(id)
 	}
 	s.Thumbs.DeleteUser(id)
+	s.Trash.DeleteUser(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -17,6 +17,15 @@ type Config struct {
 	SecureCookie bool   // force Secure flag on cookies
 	TrustProxy   bool   // trust X-Forwarded-For / X-Forwarded-Proto
 	MaxChunk     int64  // max bytes per upload chunk request
+
+	// HTTPS next to HTTP. With no certificate given, a self-signed one is made
+	// in DataDir/tls on first start.
+	HTTPSAddr       string   // e.g. ":8443", or "off"
+	HTTPSPublicPort string   // port people reach HTTPS on, if Docker maps it elsewhere
+	TLSCert         string   // your own certificate (PEM), optional
+	TLSKey          string   // its key (PEM)
+	TLSHosts        []string // extra names/IPs for the self-signed certificate
+	HTTPSRedirect   bool     // send plain-HTTP visitors to HTTPS
 }
 
 func Load() (Config, error) {
@@ -29,6 +38,25 @@ func Load() (Config, error) {
 		SecureCookie: envBool("AV_SECURE_COOKIE", false),
 		TrustProxy:   envBool("AV_TRUST_PROXY", false),
 		MaxChunk:     int64(envInt("AV_MAX_CHUNK_MB", 64)) << 20,
+
+		HTTPSAddr:       strings.ToLower(env("AV_HTTPS_ADDR", ":8443")),
+		HTTPSPublicPort: env("AV_HTTPS_PORT", ""),
+		TLSCert:         env("AV_TLS_CERT", ""),
+		TLSKey:          env("AV_TLS_KEY", ""),
+		HTTPSRedirect:   envBool("AV_HTTPS_REDIRECT", false),
+	}
+	for _, h := range strings.Split(env("AV_TLS_HOSTS", ""), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			c.TLSHosts = append(c.TLSHosts, h)
+		}
+	}
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		return c, fmt.Errorf("set both AV_TLS_CERT and AV_TLS_KEY, or neither")
+	}
+	if c.HTTPSPublicPort == "" && c.HTTPSAddr != "off" {
+		if i := strings.LastIndex(c.HTTPSAddr, ":"); i >= 0 {
+			c.HTTPSPublicPort = c.HTTPSAddr[i+1:]
+		}
 	}
 	if c.BackupKeep < 1 {
 		return c, fmt.Errorf("AV_BACKUP_KEEP must be >= 1")

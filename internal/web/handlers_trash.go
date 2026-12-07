@@ -1,0 +1,157 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+
+	"github.com/reapertakumi/aerovault/internal/files"
+)
+
+// ---- settings ----
+
+// handlePrefs saves the user's settings (theme, accent, ...): any JSON
+// object up to 8 KB. The web UI owns the keys.
+func (s *Server) handlePrefs(w http.ResponseWriter, r *http.Request) {
+	var raw json.RawMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&raw); err != nil {
+		jsonErr(w, http.StatusBadRequest, "settings must be a JSON object up to 8 KB")
+		return
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		jsonErr(w, http.StatusBadRequest, "settings must be a JSON object")
+		return
+	}
+	b, _ := json.Marshal(obj)
+	if err := s.Store.SetPrefs(userFrom(r).ID, string(b)); err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, obj)
+}
+
+// ---- folder color and icon ----
+
+func (s *Server) handleFolderStyle(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+		files.Style
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	clean, err := files.CleanRel(req.Path)
+	if err != nil || clean == "/" || !req.Style.Valid() {
+		jsonErr(w, http.StatusBadRequest, "need a folder, a #rrggbb color and an icon name")
+		return
+	}
+	abs, _ := files.Resolve(root, clean)
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		jsonErr(w, http.StatusNotFound, "folder not found")
+		return
+	}
+	if err := s.Styles.Set(userFrom(r).ID, clean, req.Style); err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, req.Style)
+}
+
+// ---- trash ----
+
+func (s *Server) handleTrashList(w http.ResponseWriter, r *http.Request) {
+	items, err := s.Trash.List(userFrom(r).ID)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "days": files.TrashDays})
+}
+
+type idsReq struct {
+	IDs []string `json:"ids"`
+}
+
+func (s *Server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req idsReq
+	if !readJSON(w, r, &req) {
+		return
+	}
+	restored := []string{}
+	for _, id := range req.IDs {
+		p, err := s.Trash.Restore(userFrom(r).ID, root, id)
+		if err != nil {
+			trashErr(w, err)
+			return
+		}
+		restored = append(restored, p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paths": restored})
+}
+
+func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
+	var req idsReq
+	if !readJSON(w, r, &req) {
+		return
+	}
+	for _, id := range req.IDs {
+		if err := s.Trash.Delete(userFrom(r).ID, id); err != nil {
+			trashErr(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"deleted": len(req.IDs)})
+}
+
+func (s *Server) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
+	n, err := s.Trash.Empty(userFrom(r).ID)
+	if err != nil {
+		trashErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
+}
+
+func trashErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, files.ErrTrashNotFound) || errors.Is(err, fs.ErrNotExist) {
+		jsonErr(w, http.StatusNotFound, "that item is no longer in the trash")
+		return
+	}
+	fileErr(w, err)
+}
+
+// styleChildren adds folder colors/icons to a listing of dir.
+func (s *Server) styleChildren(userID int64, dir string, entries []files.Entry) {
+	st := s.Styles.Children(userID, dir)
+	if len(st) == 0 {
+		return
+	}
+	for i := range entries {
+		if e := &entries[i]; e.IsDir {
+			if v, ok := st[e.Name]; ok {
+				e.Color, e.Icon = v.Color, v.Icon
+			}
+		}
+	}
+}
+
+// moveStyles keeps a folder's color/icon when it is renamed or moved.
+func (s *Server) moveStyles(userID int64, from, to string) {
+	f, err1 := files.CleanRel(from)
+	t, err2 := files.CleanRel(to)
+	if err1 == nil && err2 == nil && path.Clean(f) != "/" {
+		s.Styles.Move(userID, f, t)
+	}
+}

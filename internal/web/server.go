@@ -3,6 +3,7 @@ package web
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,10 @@ type Server struct {
 	Backups *backup.Manager
 	Limiter *auth.Limiter
 	Thumbs  *thumbs.Service
+	Trash   *files.Trash
+	Styles  *files.Styles
+
+	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
 
 type ctxKey struct{}
@@ -56,11 +61,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/tls/cert", s.handleCert)
 
 	// Authenticated API
 	a := func(h http.HandlerFunc) http.Handler { return s.requireUser(h) }
 	mux.Handle("GET /api/me", a(s.handleMe))
 	mux.Handle("POST /api/me/password", a(s.handleChangePassword))
+	mux.Handle("PUT /api/me/prefs", a(s.handlePrefs))
+	mux.Handle("POST /api/folders/style", a(s.handleFolderStyle))
+	mux.Handle("GET /api/trash", a(s.handleTrashList))
+	mux.Handle("POST /api/trash/restore", a(s.handleTrashRestore))
+	mux.Handle("POST /api/trash/delete", a(s.handleTrashDelete))
+	mux.Handle("POST /api/trash/empty", a(s.handleTrashEmpty))
 	mux.Handle("GET /api/files", a(s.handleList))
 	mux.Handle("GET /api/files/content", a(s.handleDownload))
 	mux.Handle("PUT /api/files/content", a(s.handlePut))
@@ -90,7 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/admin/backups/{name}/download", ad(s.handleBackupDownload))
 
 	// WebDAV (all methods)
-	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Limiter: s.Limiter, ClientIP: s.clientIP})
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Limiter: s.Limiter, ClientIP: s.clientIP})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	// Windows' WebDAV client probes the server root with OPTIONS before it
 	// talks to /dav/; answer like a DAV server so mapping a drive works.
@@ -255,24 +267,59 @@ func fileErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// Serve runs the HTTP server until ctx is cancelled.
+// Serve runs HTTP (and HTTPS, unless it is off) until ctx is cancelled.
 func (s *Server) Serve(ctx context.Context) error {
-	srv := &http.Server{
-		Addr:              s.Cfg.Addr,
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
+	var tlsCfg *tls.Config
+	if s.Cfg.HTTPSAddr != "off" {
+		certFile, keyFile, _, err := s.certFiles()
+		if err == nil {
+			tlsCfg, err = loadTLS(certFile, keyFile)
+		}
+		if err != nil {
+			return err
+		}
+		s.certPath = certFile
 	}
+	handler := s.Handler()
+	mk := func(addr string, h http.Handler) *http.Server {
+		return &http.Server{
+			Addr:              addr,
+			Handler:           h,
+			ReadHeaderTimeout: 15 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    64 << 10,
+		}
+	}
+	httpHandler := handler
+	if tlsCfg != nil && s.Cfg.HTTPSRedirect {
+		httpHandler = s.redirectHTTPS(handler)
+	}
+	servers := []*http.Server{mk(s.Cfg.Addr, httpHandler)}
+	errc := make(chan error, 2)
 	go func() {
-		<-ctx.Done()
-		c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		srv.Shutdown(c)
+		log.Printf("AeroVault HTTP listening on %s", s.Cfg.Addr)
+		errc <- servers[0].ListenAndServe()
 	}()
-	log.Printf("AeroVault listening on %s", s.Cfg.Addr)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	if tlsCfg != nil {
+		hs := mk(s.Cfg.HTTPSAddr, handler)
+		hs.TLSConfig = tlsCfg
+		servers = append(servers, hs)
+		go func() {
+			log.Printf("AeroVault HTTPS listening on %s", s.Cfg.HTTPSAddr)
+			errc <- hs.ListenAndServeTLS("", "")
+		}()
+	}
+	select {
+	case err := <-errc:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+	}
+	c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, srv := range servers {
+		srv.Shutdown(c)
 	}
 	return nil
 }

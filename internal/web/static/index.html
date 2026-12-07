@@ -7,6 +7,7 @@
 <title>AeroVault</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/theme.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -17,6 +18,7 @@
       <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>My files</a>
       <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos &amp; videos</a>
       <a href="#/connect" data-view="connect"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>WebDAV</a>
+      <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
       <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin</a>
     </nav>
     <div class="side-foot">
@@ -28,7 +30,7 @@
       <div class="me">
         <div class="avatar" id="avatar"></div>
         <div class="me-name"><div id="whoami"></div><div class="muted small" id="role"></div></div>
-        <button class="icon-btn" id="btn-password" title="Change password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg></button>
+        <button class="icon-btn" id="btn-settings" title="Settings"><svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg></button>
         <button class="icon-btn" id="btn-logout" title="Sign out"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg></button>
       </div>
     </div>
@@ -118,6 +120,20 @@
             <div class="muted small">Sign in with your AeroVault username <b id="dav-user"></b> and password. Each user only sees their own files.</div>
           </div>
         </div>
+        <div class="card dav-https hidden" id="dav-https">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-shield-check"/></svg>Secure address (HTTPS)</h3></div>
+          <div class="copyrow"><code id="dav-https-url"></code><button class="btn" id="dav-https-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy</button></div>
+          <div id="dav-cert-help">
+            <p class="muted small">AeroVault made its own certificate, so devices warn about it until you trust it once. Download it and install it on each computer or phone:</p>
+            <a class="btn small" href="/api/tls/cert" download><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Download certificate</a>
+            <ol>
+              <li><b>Windows</b>: open <code>aerovault.crt</code> → <b>Install Certificate</b> → <b>Local Machine</b> → <b>Place all certificates in the following store</b> → <b>Trusted Root Certification Authorities</b>. Then map the secure address above; no registry change is needed.</li>
+              <li><b>macOS</b>: open it in Keychain Access, double-click it and set <b>Trust → Always Trust</b>.</li>
+              <li><b>iPhone</b>: open it, install the profile in Settings, then turn it on under <b>General → About → Certificate Trust Settings</b>.</li>
+              <li><b>Android</b>: Settings → Security → <b>Install a certificate</b> → CA certificate.</li>
+            </ol>
+          </div>
+        </div>
         <div class="dav-grid">
           <div class="card">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-monitor"/></svg>Windows</h3>
@@ -150,6 +166,22 @@
             <pre class="code" id="dav-rclone"></pre>
             <button class="btn small" id="rclone-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy rclone command</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Trash -->
+      <section id="view-trash" class="view hidden">
+        <div class="headrow">
+          <div><div class="crumbs muted" id="trash-sum"></div><h1>Trash</h1></div>
+          <div class="spacer"></div>
+          <button class="btn danger" id="btn-empty-trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Empty trash</button>
+        </div>
+        <div class="trash-info"><svg class="ic"><use href="/assets/icons.svg#i-info"/></svg><span id="trash-note">Deleted items stay here for 30 days, then they are removed for good. They still count towards your storage.</span></div>
+        <div id="trash-items" class="list trash"></div>
+        <div class="empty hidden" id="trash-empty">
+          <svg class="ic xl"><use href="/assets/icons.svg#i-trash"/></svg>
+          <h3>Trash is empty</h3>
+          <p class="muted">Files you delete, from here or over WebDAV, land here first so you can get them back.</p>
         </div>
       </section>
 
@@ -248,6 +280,43 @@
     <div class="btns">
       <button value="cancel" class="btn" formnovalidate>Cancel</button>
       <button value="ok" class="btn primary" id="modal-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h3>Settings</h3>
+    <span class="sub">Theme</span>
+    <div class="seg wide" id="set-theme">
+      <button type="button" data-v="dark"><svg class="ic"><use href="/assets/icons.svg#i-moon"/></svg>Dark</button>
+      <button type="button" data-v="light"><svg class="ic"><use href="/assets/icons.svg#i-sun"/></svg>Light</button>
+      <button type="button" data-v="system"><svg class="ic"><use href="/assets/icons.svg#i-sun-moon"/></svg>System</button>
+    </div>
+    <span class="sub">Accent colour</span>
+    <div class="swatches" id="set-accent"></div>
+    <p class="muted small">Saved to your account, so it follows you to every device.</p>
+    <div class="btns">
+      <button type="button" class="btn" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button>
+      <div class="spacer"></div>
+      <button value="ok" class="btn primary">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="fstyle">
+  <form method="dialog">
+    <h3>Color &amp; icon</h3>
+    <div class="style-preview"><span id="fs-preview"></span><b id="fs-name"></b></div>
+    <span class="sub">Color</span>
+    <div class="swatches" id="fs-colors"></div>
+    <span class="sub">Icon</span>
+    <div class="icongrid" id="fs-icons"></div>
+    <div class="btns">
+      <button type="button" class="btn" id="fs-reset"><svg class="ic"><use href="/assets/icons.svg#i-rotate-ccw"/></svg>Reset</button>
+      <div class="spacer"></div>
+      <button value="cancel" class="btn" formnovalidate>Cancel</button>
+      <button value="ok" class="btn primary">Save</button>
     </div>
   </form>
 </dialog>

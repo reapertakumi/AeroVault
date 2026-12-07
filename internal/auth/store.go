@@ -253,3 +253,16 @@ func affected(res sql.Result, err error) error {
 	}
 	return nil
 }
+
+// Prefs returns a user's saved settings (theme, accent, ...) as a JSON object.
+func (s *Store) Prefs(userID int64) (string, error) {
+	var p string
+	err := s.db.QueryRow(`SELECT prefs FROM users WHERE id=?`, userID).Scan(&p)
+	return p, err
+}
+
+// SetPrefs stores a user's settings. The caller validates the JSON.
+func (s *Store) SetPrefs(userID int64, prefs string) error {
+	_, err := s.db.Exec(`UPDATE users SET prefs=? WHERE id=?`, prefs, userID)
+	return err
+}

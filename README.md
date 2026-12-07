@@ -7,6 +7,10 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
 - Chunked parallel uploads with retry; uploads keep the file's original date
 - WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
+- **Trash with Undo**: deleting (in the UI or over WebDAV) moves items to the trash for 30 days; the toast has an Undo button
+- **HTTPS out of the box** next to HTTP, with a self-signed certificate you can download and trust once (so Windows WebDAV works without registry changes), or your own certificate
+- **Settings**: dark, light or system theme and an accent colour, saved to your account
+- **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
 - Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive
 - About 15 MB image, about 20–30 MB RAM idle
@@ -29,7 +33,7 @@ mkdir -p data backups && sudo chown -R 1000:1000 data backups
 docker compose pull && docker compose up -d
 ```
 
-Open `http://<pi-ip>:8080`. The first visit asks you to create the admin account.
+Open `http://<pi-ip>:8080` (or `https://<pi-ip>:8443`). The first visit asks you to create the admin account.
 
 Update to the newest build:
 
@@ -49,6 +53,11 @@ docker compose pull && docker compose up -d
 | `AV_SECURE_COOKIE` | `false` | Force the `Secure` cookie flag (use with HTTPS) |
 | `AV_TRUST_PROXY` | `false` | Trust `X-Forwarded-For/Proto/Host` from a reverse proxy |
 | `AV_MAX_CHUNK_MB` | `64` | Max size of one upload chunk request |
+| `AV_HTTPS_ADDR` | `:8443` | HTTPS listen address, or `off` |
+| `AV_HTTPS_PORT` | port of `AV_HTTPS_ADDR` | HTTPS port people use, if Docker maps it to another one |
+| `AV_TLS_HOSTS` | | Extra names and IPs for the self-signed certificate, comma-separated (e.g. `raspberrypi.local,192.168.1.50`) |
+| `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
+| `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
 
 Put AeroVault behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Cloudflare Tunnel) before exposing it to the internet. Then set `AV_SECURE_COOKIE=true` and `AV_TRUST_PROXY=true`, and raise the proxy's body size limit to at least 64 MB.
 
@@ -64,12 +73,20 @@ docker compose exec aerovault /aerovault bench    # how fast this Pi makes photo
 
 ## WebDAV
 
-URL: `http://<pi-ip>:8080/dav/`. Log in with your normal username and password.
+URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:8443/dav/`. Log in with your normal username and password. Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
 
 - **rclone:** `rclone config` → type `webdav`, vendor `other`, url as above
 - **macOS Finder:** Go → Connect to Server → the URL
-- **Windows Explorer:** "Map network drive" → the URL. Windows only allows Basic auth over **HTTPS** by default. Either use HTTPS via a reverse proxy, or set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters` and restart the WebClient service.
+- **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate on the WebDAV page (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:8443/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
 - **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
+
+## HTTPS
+
+AeroVault serves HTTPS on port 8443 next to HTTP on 8080. On first start it makes a self-signed certificate in `./data/tls/` (valid 2 years, renewed automatically a month before it runs out, and remade when `AV_TLS_HOSTS` changes). Browsers warn about it until you trust it; the WebDAV page has the download and steps for Windows, macOS, iPhone and Android. If you already have a reverse proxy with a real certificate, set `AV_HTTPS_ADDR=off`.
+
+## Trash
+
+Deleted files and folders go to `./data/trash/` and are listed under **Trash**, where you can restore them (if the name is taken again, they come back as `name (restored)`) or delete them for good. Items older than 30 days are removed automatically. The trash counts towards the user's quota and is not part of backups.
 
 ## Thumbnails
 

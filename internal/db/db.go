@@ -1,5 +1,6 @@
 // Package db opens the SQLite database and applies migrations.
-// SQLite holds metadata only (users, sessions, backup log); file contents live on disk.
+// SQLite holds metadata only (users, sessions, backup log, trash index, folder
+// colors); file contents live on disk.
 package db
 
 import (
@@ -38,6 +39,25 @@ var migrations = []string{
 		linked      INTEGER NOT NULL DEFAULT 0,
 		bytes       INTEGER NOT NULL DEFAULT 0,
 		error       TEXT
+	);`,
+	// v2: trash, per-folder color/icon, per-user settings
+	`ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
+	CREATE TABLE trash(
+		id         TEXT PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		orig_path  TEXT NOT NULL,
+		name       TEXT NOT NULL,
+		is_dir     INTEGER NOT NULL,
+		size       INTEGER NOT NULL,
+		deleted_at INTEGER NOT NULL
+	);
+	CREATE INDEX trash_user ON trash(user_id, deleted_at);
+	CREATE TABLE folder_style(
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		path    TEXT NOT NULL,
+		color   TEXT NOT NULL DEFAULT '',
+		icon    TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY(user_id, path)
 	);`,
 }
 
