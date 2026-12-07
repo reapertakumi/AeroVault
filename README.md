@@ -123,6 +123,17 @@ Admins see a notice on the Home screen and in Admin → *Updates* when a newer A
 docker compose pull && docker compose up -d
 ```
 
+## Android app
+
+Download **[AeroVault.apk](https://github.com/reapertakumi/AeroVault/releases/download/android/AeroVault.apk)** on your phone (or tap *Get the Android app* in the menu when you open AeroVault in Chrome on Android), open it and allow installing apps from your browser. It needs Android 10 or newer.
+
+- Type the address you use in the browser (for example `http://192.168.1.10:8080`). For the Pi's own HTTPS certificate the app shows its fingerprint and asks once whether to trust it; after that it only accepts that certificate.
+- It is the same AeroVault as in the browser, plus **Phone backup** in the menu: your camera photos and videos are uploaded automatically to `Camera/<year>/<month>`, with their original date and location. Choose all photos already on the phone or only new ones, include videos or not, and whether to upload only on Wi-Fi or while charging.
+- New photos go up shortly after you take them. When the phone cannot reach AeroVault (away from home, Pi off) they wait, and go up by themselves once it can. Photos already uploaded are recognised, so reinstalling the app does not upload everything twice.
+- The app shows up under *Settings → Devices*; signing it out there stops its backup until you sign in again.
+
+The APK is built by GitHub Actions from `android/` on every change to it.
+
 ## WebDAV
 
 URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your username and your password or an app password (only app passwords once 2-step login is on). Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
