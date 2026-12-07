@@ -29,6 +29,8 @@ type Handler struct {
 	Versions *files.Versions
 	Limiter  *auth.Limiter
 	ClientIP func(*http.Request) string
+	// Written, if set, is told about each file a PUT wrote.
+	Written func(userID int64, rel, abs string)
 
 	mu    sync.Mutex
 	locks map[int64]webdav.LockSystem
@@ -104,6 +106,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}).ServeHTTP(sw, r)
+
+	if r.Method == http.MethodPut && h.Written != nil && (sw.status == http.StatusCreated || sw.status == http.StatusNoContent) {
+		rel := strings.TrimPrefix(r.URL.Path, Prefix)
+		if abs, err := files.Resolve(root, rel); err == nil {
+			h.Written(u.ID, rel, abs)
+		}
+	}
 
 	// A folder moved or renamed over WebDAV keeps its color and icon, and
 	// files keep their versions.

@@ -5,7 +5,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Home screen**: your starred files and folders, the newest photos and videos, and the files you added or changed most recently
 - Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select
 - **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
-- Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM); video posters are captured by your browser once and cached
+- Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM), made in the background right after each upload so folders show pictures at once; video posters are taken from the file by your browser while it uploads
 - Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; 4 files at once, automatic retry, original file dates kept
 - **Text editor with Markdown**: edit notes, config files and code in the browser (*New → Markdown note*, or *Edit* on any text file). Markdown gets a toolbar, live preview side by side, checklists you can tick, tables and code blocks; `.md` files open rendered in the viewer. Saving keeps the old copy as a version and warns if the file changed somewhere else meanwhile
 - **2-step login** with any authenticator app (Google/Microsoft Authenticator, 2FAS, Aegis, 1Password, Bitwarden), 10 one-time recovery codes, and **app passwords** for WebDAV
@@ -160,7 +160,12 @@ Restoring a version keeps the current file as a new version, so it can be undone
 
 ## Thumbnails
 
-Thumbnails and previews are cached in `./data/thumbs/`. They are not part of backups and can be deleted at any time; they are rebuilt on demand. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser. Tested in Chromium: H.264 (MP4, MOV, MKV), VP9 and AV1 play; AVI/XviD does not (you get a download button). HEVC/H.265, the iPhone default, only shows a picture in Safari or in Chrome/Edge on computers with hardware HEVC decoding; elsewhere the viewer explains this and plays the sound. MKV files with AC3/DTS audio play without sound in Chrome.
+Thumbnails and previews are cached in `./data/thumbs/`. They are not part of backups and can be deleted at any time; they are rebuilt on demand.
+
+To make them fast on a Pi:
+- JPEGs are decoded straight at 1/2, 1/4 or 1/8 size (as the JPEG format allows), so a 12 MP phone photo needs about 1/64 of the memory and much less work. 48 MP photos now get previews too.
+- Every photo you upload, in the web app or over WebDAV, gets its thumbnail made in the background right away. A few minutes after start, AeroVault also makes the missing ones for photos already there (once; it yields to anyone browsing). Renders run one per CPU core at most.
+- When you upload a video in the web app, your browser grabs a frame from the file on your device and stores it as the poster, so the video is never downloaded again for it. Videos added another way get their poster the first time you see them. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser. Tested in Chromium: H.264 (MP4, MOV, MKV), VP9 and AV1 play; AVI/XviD does not (you get a download button). HEVC/H.265, the iPhone default, only shows a picture in Safari or in Chrome/Edge on computers with hardware HEVC decoding; elsewhere the viewer explains this and plays the sound. MKV files with AC3/DTS audio play without sound in Chrome.
 
 ## Icons
 

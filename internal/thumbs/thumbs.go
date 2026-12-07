@@ -7,6 +7,7 @@
 package thumbs
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
@@ -20,16 +21,20 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "image/gif"
 	_ "image/png"
 
 	xdraw "golang.org/x/image/draw"
+
+	"github.com/reapertakumi/aerovault/internal/thumbs/jpegscale"
 	_ "golang.org/x/image/webp"
 )
 
@@ -76,6 +81,10 @@ type Service struct {
 	// one generation per output file at a time; others wait for it
 	mu       sync.Mutex
 	inflight map[string]*sync.WaitGroup
+
+	cpu  chan struct{} // renders at once: one per CPU core
+	busy atomic.Int32  // renders someone is waiting for (the background worker yields)
+	warm *warmer
 }
 
 // New stores thumbnails under dir. memBudget is the most bytes of decoded
@@ -84,7 +93,11 @@ func New(dir string, memBudget int64) (*Service, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
-	return &Service{dir: dir, mem: newWeighted(memBudget), inflight: map[string]*sync.WaitGroup{}}, nil
+	return &Service{
+		dir: dir, mem: newWeighted(memBudget), inflight: map[string]*sync.WaitGroup{},
+		cpu:  make(chan struct{}, runtime.NumCPU()),
+		warm: &warmer{fresh: make(chan warmJob, 2048), backlog: make(chan warmJob, 64)},
+	}, nil
 }
 
 // DeleteUser drops a user's cached thumbnails.
@@ -103,6 +116,11 @@ func (s *Service) cachePath(userID int64, rel string, fi os.FileInfo, box int) s
 // Get returns the path of a cached JPEG for the file at abs (rel is its
 // user-relative path), making it first if needed.
 func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (string, error) {
+	return s.get(userID, rel, abs, fi, box, true)
+}
+
+// get is Get; waiting is false for the background worker.
+func (s *Service) get(userID int64, rel, abs string, fi os.FileInfo, box int, waiting bool) (string, error) {
 	if Kind(fi.Name()) == "video" {
 		p := s.cachePath(userID, rel, fi, 0)
 		if _, err := os.Stat(p); err != nil {
@@ -118,6 +136,10 @@ func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (s
 		return out, nil
 	}
 
+	if waiting {
+		s.busy.Add(1)
+		defer s.busy.Add(-1)
+	}
 	s.mu.Lock()
 	if wg, ok := s.inflight[out]; ok {
 		s.mu.Unlock()
@@ -138,8 +160,10 @@ func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (s
 		wg.Done()
 	}()
 
+	s.cpu <- struct{}{}
 	start := time.Now()
 	data, err := s.render(abs, box)
+	<-s.cpu
 	if err != nil {
 		return "", err
 	}
@@ -184,11 +208,21 @@ func (s *Service) render(abs string, box int) ([]byte, error) {
 	// 3 B/px for 4:4:4), the others decode to 4 B/px.
 	px := int64(cfg.Width) * int64(cfg.Height)
 	need := px * 4
-	orient := 1
+	orient, shift := 1, 0
+	dw, dh := cfg.Width, cfg.Height // decoded size
 	if format == "jpeg" {
+		// JPEGs are decoded straight at 1/2, 1/4 or 1/8 of the size when
+		// that still leaves enough pixels for box.
 		var bpp float64
-		orient, bpp = jpegHeader(f)
-		need = int64(float64(px)*bpp*1.05) + 1<<20
+		var progressive bool
+		orient, bpp, progressive = jpegHeader(f)
+		shift = scaleShift(cfg.Width, cfg.Height, box)
+		dw, dh = (cfg.Width+(1<<shift)-1)>>shift, (cfg.Height+(1<<shift)-1)>>shift
+		need = int64(float64(dw)*float64(dh)*bpp*1.05) + 1<<20
+		if progressive {
+			// every coefficient of the whole picture is kept between scans
+			need += int64(float64(px) * bpp * 4)
+		}
 	}
 	if format == "gif" {
 		need = px * 2 // first frame paletted + composite
@@ -201,8 +235,8 @@ func (s *Service) render(abs string, box int) ([]byte, error) {
 	if orient > 1 {
 		need += out
 	}
-	if k := min(cfg.Width/max(ow, 1), cfg.Height/max(oh, 1)); k >= 2 {
-		need += int64(cfg.Width/k) * int64(cfg.Height/k) * 4
+	if k := min(dw/max(ow, 1), dh/max(oh, 1)); k >= 2 {
+		need += int64(dw/k) * int64(dh/k) * 4
 	}
 	if px == 0 || !s.mem.acquire(need) {
 		return nil, ErrUnsupported
@@ -218,7 +252,12 @@ func (s *Service) render(abs string, box int) ([]byte, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	src, _, err := image.Decode(f)
+	var src image.Image
+	if format == "jpeg" {
+		src, err = jpegscale.DecodeScaled(bufio.NewReaderSize(f, 64<<10), shift)
+	} else {
+		src, _, err = image.Decode(f)
+	}
 	if err != nil {
 		return nil, ErrUnsupported
 	}
@@ -230,6 +269,18 @@ func (s *Service) render(abs string, box int) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// scaleShift picks the smallest JPEG decode size (1/1 to 1/8) whose longest
+// edge is still at least 85% of box: a 12 MP photo (4032 px) decodes at 1/8
+// (504 px) for a 480 px thumbnail and at 1/2 (2016 px) for a 2048 px preview.
+func scaleShift(w, h, box int) int {
+	long := max(w, h)
+	shift := 0
+	for shift < 3 && (long>>(shift+1))*100 >= box*85 {
+		shift++
+	}
+	return shift
 }
 
 // fit returns w x h scaled so the longest edge is at most box.
@@ -365,9 +416,10 @@ func orientate(src *image.RGBA, o int) image.Image {
 	return dst
 }
 
-// jpegHeader reads the EXIF orientation (1 if none) and the decoded bytes
-// per pixel implied by the chroma subsampling (3 if unknown) from a JPEG.
-func jpegHeader(r io.ReadSeeker) (orient int, bpp float64) {
+// jpegHeader reads the EXIF orientation (1 if none), the decoded bytes per
+// pixel implied by the chroma subsampling (3 if unknown) and whether it is
+// progressive from a JPEG.
+func jpegHeader(r io.ReadSeeker) (orient int, bpp float64, progressive bool) {
 	orient, bpp = 1, 3
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return
@@ -393,6 +445,7 @@ func jpegHeader(r io.ReadSeeker) (orient int, bpp float64) {
 			orient = tiffOrientation(seg[6:])
 		case (marker == 0xC0 || marker == 0xC1 || marker == 0xC2) && len(seg) >= 6:
 			// SOF: precision, height, width, ncomp, then (id, HxV, table) each
+			progressive = marker == 0xC2
 			nc := int(seg[5])
 			if len(seg) >= 6+3*nc && nc > 0 {
 				hmax, vmax := 1, 1

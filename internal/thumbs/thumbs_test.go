@@ -123,8 +123,24 @@ func TestJPEGHeaderSampling(t *testing.T) {
 	writeJPEG(t, p, 64, 48, exifOrientation(3)) // Go's encoder writes 4:2:0
 	f, _ := os.Open(p)
 	defer f.Close()
-	o, bpp := jpegHeader(f)
-	if o != 3 || bpp != 1.5 {
+	o, bpp, prog := jpegHeader(f)
+	if o != 3 || bpp != 1.5 || prog {
 		t.Fatalf("got orientation %d, %.2f B/px; want 3, 1.50", o, bpp)
+	}
+}
+
+func TestScaleShift(t *testing.T) {
+	for _, c := range []struct{ w, h, box, want int }{
+		{4032, 3024, Thumb, 3},   // 504 px
+		{3264, 2448, Thumb, 3},   // 408 px: just 85% of 480
+		{8064, 6048, Thumb, 3},   // 1008 px
+		{4032, 3024, Preview, 1}, // 2016 px
+		{8064, 6048, Preview, 2}, // 2016 px
+		{1600, 1200, Preview, 0},
+		{300, 200, Thumb, 0},
+	} {
+		if got := scaleShift(c.w, c.h, c.box); got != c.want {
+			t.Errorf("scaleShift(%d, %d, %d) = %d, want %d", c.w, c.h, c.box, got, c.want)
+		}
 	}
 }

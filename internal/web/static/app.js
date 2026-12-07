@@ -821,13 +821,14 @@
       capturePoster(job).finally(() => { postersBusy--; pumpPosters(); });
     }
   }
-  function capturePoster({ p, f, container }) {
+  // grabFrame resolves to a JPEG of a frame about a third in (at most 1 s), or null.
+  function grabFrame(src) {
     return new Promise((resolve) => {
       const v = document.createElement('video');
       v.muted = true; v.preload = 'metadata'; v.playsInline = true;
       let done = false;
-      const finish = () => { if (done) return; done = true; v.removeAttribute('src'); v.load(); resolve(); };
-      const timer = setTimeout(finish, 20000);
+      const finish = (blob) => { if (done) return; done = true; clearTimeout(timer); v.removeAttribute('src'); v.load(); resolve(blob || null); };
+      const timer = setTimeout(() => finish(null), 20000);
       v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 3); };
       v.onseeked = () => {
         try {
@@ -836,21 +837,35 @@
           if (!w || !h) throw new Error('no frame');
           const c = el('canvas', { width: w, height: h });
           c.getContext('2d').drawImage(v, 0, 0, w, h);
-          c.toBlob(async (blob) => {
-            clearTimeout(timer);
-            if (blob) {
-              const img = el('img', { alt: '', draggable: 'false' });
-              img.onload = () => img.classList.add('ok');
-              img.src = URL.createObjectURL(blob);
-              if (container.isConnected) container.append(img);
-              fetch(`/api/thumb?path=${q(p)}`, { method: 'POST', headers: { 'X-AV': '1', 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
-            }
-            finish();
-          }, 'image/jpeg', 0.8);
-        } catch { clearTimeout(timer); finish(); }
+          c.toBlob((blob) => finish(blob), 'image/jpeg', 0.8);
+        } catch { finish(null); }
       };
-      v.onerror = () => { clearTimeout(timer); finish(); };
-      v.src = contentURL(p);
+      v.onerror = () => finish(null);
+      v.src = src;
+    });
+  }
+  const savePoster = (p, blob) =>
+    fetch(`/api/thumb?path=${q(p)}`, { method: 'POST', headers: { 'X-AV': '1', 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
+  async function capturePoster({ p, container }) {
+    const blob = await grabFrame(contentURL(p));
+    if (!blob) return;
+    const img = el('img', { alt: '', draggable: 'false' });
+    img.onload = () => img.classList.add('ok');
+    img.src = URL.createObjectURL(blob);
+    if (container.isConnected) container.append(img);
+    savePoster(p, blob);
+  }
+  // Posters for uploaded videos come from the file still on this device, so
+  // the video is never downloaded back and its tile has a picture at once.
+  let uploadPosters = Promise.resolve();
+  function posterFromUpload(file, path) {
+    if (kindOf(file.name) !== 'video') return;
+    uploadPosters = uploadPosters.then(async () => {
+      const url = URL.createObjectURL(file);
+      try {
+        const blob = await grabFrame(url);
+        if (blob) await savePoster(path, blob);
+      } finally { URL.revokeObjectURL(url); }
     });
   }
 
@@ -1648,6 +1663,7 @@
           await put();
         }
         count(file.size);
+        posterFromUpload(file, path);
         bar.style.width = '100%';
         row.classList.add('done');
         const secs = (performance.now() - started) / 1000;
@@ -1697,6 +1713,7 @@
       };
       await Promise.all(Array.from({ length: Math.min(PARALLEL, offsets.length) }, worker));
       await api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`);
+      posterFromUpload(file, path);
       progress();
       row.classList.add('done');
       const secs = (performance.now() - started) / 1000;

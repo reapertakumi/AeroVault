@@ -133,6 +133,7 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"bytes": n}
 	if abs, err := files.Resolve(root, rel); err == nil {
 		setMTime(r, abs)
+		s.Thumbs.Warm(u.ID, rel, abs)
 		if fi, err := os.Stat(abs); err == nil {
 			out["mtime"] = fi.ModTime().Unix()
 			out["version"] = fileVersion(fi)
@@ -400,6 +401,7 @@ func (s *Server) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if abs, err := files.Resolve(root, up.Path); err == nil {
 		setMTime(r, abs)
+		s.Thumbs.Warm(up.UserID, up.Path, abs)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": up.Path, "size": up.Size})
 }
