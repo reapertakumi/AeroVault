@@ -362,9 +362,13 @@ func (s *Server) Serve(ctx context.Context) error {
 		hs := mk(s.Cfg.HTTPSAddr, handler)
 		hs.TLSConfig = tlsCfg
 		servers = append(servers, hs)
+		ln, err := net.Listen("tcp", s.Cfg.HTTPSAddr)
+		if err != nil {
+			return err
+		}
 		go func() {
-			log.Printf("AeroVault HTTPS listening on %s", s.Cfg.HTTPSAddr)
-			errc <- hs.ListenAndServeTLS("", "")
+			log.Printf("AeroVault HTTPS listening on %s (http:// there is redirected to https://)", s.Cfg.HTTPSAddr)
+			errc <- hs.ServeTLS(newSniffListener(ln), "", "")
 		}()
 	}
 	select {

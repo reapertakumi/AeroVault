@@ -111,7 +111,7 @@ URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your
 
 ## HTTPS
 
-AeroVault serves HTTPS on port 9999 next to HTTP on 8080. On first start it makes a self-signed certificate in `./data/tls/` (valid 2 years, renewed automatically a month before it runs out, and remade when `AV_TLS_HOSTS` changes). Browsers warn about it until you trust it; the WebDAV page has the download and steps for Windows, macOS, iPhone and Android. If you already have a reverse proxy with a real certificate, set `AV_HTTPS_ADDR=off`.
+AeroVault serves HTTPS on port 9999 next to HTTP on 8080. Opening `http://` on port 9999 redirects to `https://` on the same port. On first start it makes a self-signed certificate in `./data/tls/` (valid 2 years, renewed automatically a month before it runs out, and remade when `AV_TLS_HOSTS` changes). Browsers warn about it until you trust it; the WebDAV page has the download and steps for Windows, macOS, iPhone and Android. If you already have a reverse proxy with a real certificate, set `AV_HTTPS_ADDR=off`.
 
 ## Trash
 
