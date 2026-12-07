@@ -96,6 +96,22 @@ var migrations = []string{
 	);
 	CREATE INDEX app_passwords_user ON app_passwords(user_id);
 	ALTER TABLE folder_style ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`,
+	// v6: devices and sessions: where each session is used from, and the sign-in history
+	`ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+	ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT '';
+	ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE app_passwords ADD COLUMN last_ip TEXT NOT NULL DEFAULT '';
+	CREATE TABLE login_events(
+		id         INTEGER PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		at         INTEGER NOT NULL,
+		ip         TEXT NOT NULL,
+		user_agent TEXT NOT NULL,
+		method     TEXT NOT NULL,
+		ok         INTEGER NOT NULL,
+		detail     TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX login_events_user ON login_events(user_id, id);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

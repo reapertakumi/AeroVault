@@ -64,6 +64,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidLogin) {
 			s.Limiter.Fail(ip)
+			s.Store.RecordLogin(s.Store.UserID(c.Username), s.client(r), "web", false, "wrong password")
 			jsonErr(w, http.StatusUnauthorized, err.Error())
 			return
 		}
@@ -76,6 +77,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Limiter.Success(ip)
+	s.Store.RecordLogin(u.ID, s.client(r), "web", true, "")
 	s.startSession(w, r, u)
 }
 
@@ -95,7 +97,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	u, err := s.Store.FinishSecondStep(req.Ticket, req.Code)
+	u, err := s.Store.FinishSecondStep(req.Ticket, req.Code, s.client(r))
 	if err != nil {
 		if errors.Is(err, auth.ErrTicketExpired) {
 			jsonErr(w, http.StatusGone, err.Error())
@@ -106,6 +108,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Limiter.Success(ip)
+	s.Store.RecordLogin(u.ID, s.client(r), "2fa", true, "")
 	s.startSession(w, r, u)
 }
 
@@ -118,7 +121,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *auth.Us
 // setSession signs this browser in (sets the cookie). On failure it has
 // written the error.
 func (s *Server) setSession(w http.ResponseWriter, r *http.Request, u *auth.User) bool {
-	tok, err := s.Store.CreateSession(u.ID)
+	tok, err := s.Store.CreateSession(u.ID, s.client(r))
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, "could not create session")
 		return false
@@ -145,6 +148,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	used, _ := s.Files.Usage(u.ID)
 	prefs, _ := s.Store.Prefs(u.ID)
 	out := map[string]any{"user": u, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
+	if n := s.Store.FailedSinceLastLogin(u.ID); n > 0 {
+		out["failedLogins"] = n // failed sign-ins while you were away
+	}
 	if s.certPath != "" && !s.viaProxy(r) {
 		// behind Tailscale/Cloudflare the address in the browser already is the right one
 		out["httpsPort"] = s.Cfg.HTTPSPublicPort

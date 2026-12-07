@@ -184,7 +184,8 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 // AuthenticateBasic checks the credentials WebDAV clients send on every
 // request, with a 5-minute in-memory cache. It takes an app password, or the
 // account password while 2-step login is off.
-func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
+// A wrong password is recorded in the user's sign-in history.
+func (s *Store) AuthenticateBasic(username, password string, c Client) (*User, error) {
 	key := sha256.Sum256([]byte(strings.ToLower(username) + "\x00" + password))
 	s.basicMu.Lock()
 	e, ok := s.basicCache[key]
@@ -194,8 +195,11 @@ func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
 			return u, nil
 		}
 	}
-	u, err := s.authenticateApp(username, password)
+	u, err := s.authenticateApp(username, password, c.IP)
 	if err != nil {
+		if errors.Is(err, ErrInvalidLogin) {
+			s.RecordLogin(s.UserID(username), c, "webdav", false, "wrong password")
+		}
 		return nil, err
 	}
 	s.basicMu.Lock()
@@ -207,8 +211,8 @@ func (s *Store) AuthenticateBasic(username, password string) (*User, error) {
 	return u, nil
 }
 
-func (s *Store) authenticateApp(username, password string) (*User, error) {
-	if u, err := s.appPasswordUser(username, password); err == nil {
+func (s *Store) authenticateApp(username, password, ip string) (*User, error) {
+	if u, err := s.appPasswordUser(username, password, ip); err == nil {
 		return u, nil
 	}
 	u, err := s.Authenticate(username, password)
@@ -232,32 +236,18 @@ func hashToken(t string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// CreateSession returns a new random session token (only its hash is stored).
-func (s *Store) CreateSession(userID int64) (string, error) {
-	b := make([]byte, 32)
+func randomHex(n int) string {
+	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		return "", err
+		panic(err) // crypto/rand does not fail on supported systems
 	}
-	tok := hex.EncodeToString(b)
-	now := time.Now()
-	_, err := s.db.Exec(`INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)`,
-		hashToken(tok), userID, now.Add(SessionTTL).Unix(), now.Unix())
-	return tok, err
+	return hex.EncodeToString(b)
 }
 
 // DeleteSessions signs a user out everywhere.
 func (s *Store) DeleteSessions(userID int64) error {
 	_, err := s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID)
 	return err
-}
-
-func (s *Store) SessionUser(tok string) (*User, error) {
-	if tok == "" {
-		return nil, ErrNotFound
-	}
-	return scanUser(s.db.QueryRow(`SELECT u.id,u.username,u.is_admin,u.quota_bytes,u.created_at,u.totp_secret<>''
-		FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`,
-		hashToken(tok), time.Now().Unix()))
 }
 
 func (s *Store) DeleteSession(tok string) error {

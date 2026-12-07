@@ -214,6 +214,10 @@
     $('usage').textContent = (me.quotaBytes ? `${fmtSize(used)} of ${fmtSize(me.quotaBytes)} used` : `${fmtSize(used)} used`) +
       (d.trashBytes ? ` · ${fmtSize(d.trashBytes)} in trash` : '');
     refreshTrashCount();
+    if (d.failedLogins && !sessionStorage.getItem('av.failedSeen')) {
+      sessionStorage.setItem('av.failedSeen', '1');
+      toast(`${d.failedLogins} failed sign-in attempt${d.failedLogins === 1 ? '' : 's'} since your last visit`, true, { label: 'See', run: showHistory });
+    }
     const pct = me.quotaBytes ? Math.min(100, (used / me.quotaBytes) * 100) : Math.min(100, 4 + Math.log10(1 + used / 1e6) * 14);
     $('usage-bar').style.width = pct + '%';
     $('usage-bar').classList.toggle('full', me.quotaBytes && pct > 90);
@@ -2466,7 +2470,48 @@
     $('sec-apps').replaceChildren(...s.appPasswords.map((a) => el('div', { class: 'app-pw' }, icon('key-round'),
       el('div', { class: 'grow' }, el('div', {}, a.name), el('div', { class: 'muted small' }, 'Created ' + fmtDate(a.createdAt) + ' · ' + (a.lastUsed ? 'last used ' + fmtDate(a.lastUsed) : 'never used'))),
       el('button', { type: 'button', class: 'icon-btn danger', title: 'Delete', onclick: () => deleteAppPassword(a) }, icon('trash-2')))));
+    const where = (x) => [x.ip, x.lastSeen ? 'active ' + fmtDate(x.lastSeen) : '', 'signed in ' + fmtDate(x.createdAt)].filter(Boolean).join(' · ');
+    $('sec-sessions').replaceChildren(...(s.sessions || []).map((x) => el('div', { class: 'app-pw' },
+      icon(x.phone ? 'smartphone' : 'monitor'),
+      el('div', { class: 'grow' },
+        el('div', { title: x.device }, x.device, x.current ? el('span', { class: 'here' }, ' · this device') : null),
+        el('div', { class: 'muted small' }, where(x))),
+      x.current ? null : el('button', { type: 'button', class: 'icon-btn danger', title: 'Sign out', onclick: () => endSession(x) }, icon('log-out')))));
+    $('sec-end-others').classList.toggle('hidden', !(s.sessions || []).some((x) => !x.current));
   }
+  async function endSession(x) {
+    $('settings').close();
+    const v = await modal({ title: 'Sign out this device?', text: `${x.device} (${x.ip || 'unknown address'}) is signed out at once.` + (x.app ? ' The app stops backing up photos until you sign in on it again.' : ''), ok: 'Sign out', danger: true });
+    if (v) {
+      try { await api('DELETE', '/api/me/sessions/' + x.id); toast('Signed out'); } catch (e) { toast(e.message, true); }
+    }
+    openSettings();
+  }
+  $('sec-end-others').onclick = async () => {
+    $('settings').close();
+    const v = await modal({ title: 'Sign out all other devices?', text: 'Every other browser and phone app is signed out; this one stays signed in. WebDAV apps keep working: delete their app password to stop one. If you think someone knows your password, change it too.', ok: 'Sign out others', danger: true });
+    if (v) {
+      try { const r = await api('POST', '/api/me/sessions/end-others'); toast(`Signed out ${r.ended} device${r.ended === 1 ? '' : 's'}`); } catch (e) { toast(e.message, true); }
+    }
+    openSettings();
+  };
+  const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)' };
+  async function showHistory() {
+    if ($('settings').open) $('settings').close();
+    let s;
+    try { s = await api('GET', '/api/me/security'); } catch (e) { return toast(e.message, true); }
+    const bad = s.history.filter((e) => !e.ok).length;
+    $('hist-text').textContent = s.history.length
+      ? `The last ${s.history.length} sign-ins${bad ? `, ${bad} of them failed` : ''}. A failed one you don't recognise means someone tried your account: use 2-step login, and change your password if it may be known.`
+      : 'No sign-ins recorded yet.';
+    $('hist-list').replaceChildren(...s.history.map((e) => el('div', { class: 'app-pw ' + (e.ok ? 'good' : 'bad') },
+      icon(e.ok ? 'circle-check' : 'shield-alert'),
+      el('div', { class: 'grow' },
+        el('div', {}, (e.ok ? 'Signed in' : e.detail ? e.detail[0].toUpperCase() + e.detail.slice(1) : 'Failed') + (METHOD[e.method] || '')),
+        el('div', { class: 'muted small' }, [e.device, e.ip, dateTimeFmt.format(new Date(e.at * 1000))].filter(Boolean).join(' · '))))));
+    $('history').showModal();
+  }
+  $('sec-history').onclick = showHistory;
 
   function showSecret(title, text, value, filename) {
     $('sc-title').textContent = title;

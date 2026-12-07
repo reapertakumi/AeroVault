@@ -508,11 +508,27 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
     <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
     <div id="sec-apps"></div>
     <div class="btnrow"><button type="button" class="btn small" id="sec-app-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Create app password</button></div>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Devices</span>
+    <p class="muted small">Browsers and apps signed in to your account. Sign out one you don't recognise or have lost.</p>
+    <div id="sec-sessions"></div>
+    <div class="btnrow">
+      <button type="button" class="btn small" id="sec-end-others"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg>Sign out other devices</button>
+      <button type="button" class="btn small" id="sec-history"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>Sign-in history</button>
+    </div>
     <div class="btns">
       <button type="button" class="btn" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button>
       <div class="spacer"></div>
       <button value="ok" class="btn primary">Done</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="history">
+  <form method="dialog">
+    <h3>Sign-in history</h3>
+    <p class="muted small" id="hist-text"></p>
+    <div id="hist-list"></div>
+    <div class="btns"><div class="spacer"></div><button value="ok" class="btn primary">Close</button></div>
   </form>
 </dialog>
 

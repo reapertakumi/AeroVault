@@ -259,7 +259,8 @@ func (s *Store) StartSecondStep(userID int64) string {
 }
 
 // FinishSecondStep checks the code for a ticket. A ticket allows a few tries.
-func (s *Store) FinishSecondStep(ticket, code string) (*User, error) {
+// A wrong code is recorded in the user's sign-in history.
+func (s *Store) FinishSecondStep(ticket, code string, c Client) (*User, error) {
 	s.pendingMu.Lock()
 	p, ok := s.pending[ticket]
 	if ok && (time.Now().After(p.expires) || p.tries >= ticketTries) {
@@ -274,6 +275,7 @@ func (s *Store) FinishSecondStep(ticket, code string) (*User, error) {
 		return nil, ErrTicketExpired
 	}
 	if err := s.CheckCode(p.userID, code); err != nil {
+		s.RecordLogin(p.userID, c, "2fa", false, "wrong code")
 		return nil, err
 	}
 	s.pendingMu.Lock()
@@ -289,6 +291,7 @@ type AppPassword struct {
 	Name      string `json:"name"`
 	CreatedAt int64  `json:"createdAt"`
 	LastUsed  int64  `json:"lastUsed"`
+	LastIP    string `json:"lastIp"`
 }
 
 // CreateAppPassword makes a new random password for one app or device. The
@@ -314,7 +317,7 @@ func (s *Store) CreateAppPassword(userID int64, name string) (string, *AppPasswo
 }
 
 func (s *Store) ListAppPasswords(userID int64) ([]AppPassword, error) {
-	rows, err := s.db.Query(`SELECT id,name,created_at,last_used FROM app_passwords WHERE user_id=? ORDER BY created_at DESC`, userID)
+	rows, err := s.db.Query(`SELECT id,name,created_at,last_used,last_ip FROM app_passwords WHERE user_id=? ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +325,7 @@ func (s *Store) ListAppPasswords(userID int64) ([]AppPassword, error) {
 	out := []AppPassword{}
 	for rows.Next() {
 		var a AppPassword
-		if err := rows.Scan(&a.ID, &a.Name, &a.CreatedAt, &a.LastUsed); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.CreatedAt, &a.LastUsed, &a.LastIP); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -336,7 +339,7 @@ func (s *Store) DeleteAppPassword(userID, id int64) error {
 	return affected(res, err)
 }
 
-func (s *Store) appPasswordUser(username, password string) (*User, error) {
+func (s *Store) appPasswordUser(username, password, ip string) (*User, error) {
 	c := normCode(password)
 	if len(c) != 16 {
 		return nil, ErrInvalidLogin
@@ -350,6 +353,6 @@ func (s *Store) appPasswordUser(username, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.db.Exec(`UPDATE app_passwords SET last_used=? WHERE id=?`, time.Now().Unix(), id)
+	s.db.Exec(`UPDATE app_passwords SET last_used=?,last_ip=? WHERE id=?`, time.Now().Unix(), ip, id)
 	return s.GetUser(userID)
 }

@@ -61,7 +61,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
-	u, err := h.Store.AuthenticateBasic(user, pass)
+	u, err := h.Store.AuthenticateBasic(user, pass, auth.Client{IP: ip, UserAgent: r.UserAgent()})
 	if err != nil {
 		h.Limiter.Fail(ip)
 		unauthorized(w)

@@ -18,11 +18,54 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	sessions, err := s.Store.ListSessions(u.ID, s.sessionToken(r))
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	history, err := s.Store.LoginHistory(u.ID, 50)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"twoFactor":    u.TwoFactor,
 		"recoveryLeft": s.Store.RecoveryLeft(u.ID),
 		"appPasswords": apps,
+		"sessions":     sessions,
+		"history":      history,
 	})
+}
+
+func (s *Server) sessionToken(r *http.Request) string {
+	if c, err := r.Cookie(cookieName); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// handleEndSession signs out one browser or app (a lost phone, say).
+func (s *Server) handleEndSession(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	if err := s.Store.EndSession(userFrom(r).ID, id); err != nil {
+		jsonErr(w, http.StatusNotFound, "that device is already signed out")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleEndOtherSessions signs out everywhere except here.
+func (s *Server) handleEndOtherSessions(w http.ResponseWriter, r *http.Request) {
+	n, err := s.Store.EndOtherSessions(userFrom(r).ID, s.sessionToken(r))
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "database error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"ended": n})
 }
 
 // checkPassword makes sure the person at the keyboard knows the password

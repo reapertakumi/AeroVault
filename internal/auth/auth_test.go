@@ -41,20 +41,20 @@ func TestStoreSessions(t *testing.T) {
 	if _, err := s.Authenticate("bob", "password1"); err != ErrInvalidLogin {
 		t.Fatal("unknown user accepted")
 	}
-	tok, err := s.CreateSession(u.ID)
+	tok, err := s.CreateSession(u.ID, Client{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SessionUser(tok); err != nil || got.ID != u.ID {
+	if got, err := s.SessionUser(tok, Client{}); err != nil || got.ID != u.ID {
 		t.Fatalf("session lookup: %v", err)
 	}
 	if err := s.SetPassword(u.ID, "password2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SessionUser(tok); err == nil {
+	if _, err := s.SessionUser(tok, Client{}); err == nil {
 		t.Fatal("session survived password change")
 	}
-	if _, err := s.AuthenticateBasic("alice", "password2"); err != nil {
+	if _, err := s.AuthenticateBasic("alice", "password2", Client{}); err != nil {
 		t.Fatal(err)
 	}
 }

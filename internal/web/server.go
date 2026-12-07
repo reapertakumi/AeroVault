@@ -77,6 +77,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/me", a(s.handleMe))
 	mux.Handle("POST /api/me/password", a(s.handleChangePassword))
 	mux.Handle("PUT /api/me/prefs", a(s.handlePrefs))
+	mux.Handle("DELETE /api/me/sessions/{id}", a(s.handleEndSession))
+	mux.Handle("POST /api/me/sessions/end-others", a(s.handleEndOtherSessions))
 	mux.Handle("GET /api/me/security", a(s.handleSecurity))
 	mux.Handle("POST /api/me/2fa/setup", a(s.handle2FASetup))
 	mux.Handle("POST /api/me/2fa/enable", a(s.handle2FAEnable))
@@ -223,7 +225,7 @@ func (s *Server) sessionUser(r *http.Request) (*auth.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.Store.SessionUser(c.Value)
+	return s.Store.SessionUser(c.Value, s.client(r))
 }
 
 func (s *Server) requireUser(h http.Handler) http.Handler {
@@ -251,6 +253,10 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 // and only when the proxy itself connects from a private address, so nobody
 // on the internet can fake it) it comes from Cf-Connecting-Ip or the last
 // X-Forwarded-For entry, which is the one the proxy added.
+func (s *Server) client(r *http.Request) auth.Client {
+	return auth.Client{IP: s.clientIP(r), UserAgent: r.UserAgent()}
+}
+
 func (s *Server) clientIP(r *http.Request) string {
 	if s.fromTrustedProxy(r) {
 		if ip := strings.TrimSpace(r.Header.Get("Cf-Connecting-Ip")); net.ParseIP(ip) != nil {
