@@ -139,7 +139,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))
 
 	// WebDAV (all methods)
-	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.Thumbs.Warm})
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.written})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	// Windows' WebDAV client probes the server root with OPTIONS before it
 	// talks to /dav/; answer like a DAV server so mapping a drive works.

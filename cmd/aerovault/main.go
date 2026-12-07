@@ -162,21 +162,27 @@ func main() {
 		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),
 	}
 	go srv.Updates.Run(ctx)
-	// make thumbnails ahead of time: new uploads at once, older photos
-	// without one in a single pass a few minutes after start
-	go tsvc.RunWarmer(ctx, func() map[int64]string {
-		roots := map[int64]string{}
+	// users' file folders, for the background jobs below
+	roots := func() map[int64]string {
+		out := map[int64]string{}
 		users, err := store.ListUsers()
 		if err != nil {
-			log.Printf("thumbnails: %v", err)
+			log.Printf("list users: %v", err)
 		}
 		for _, u := range users {
 			if root, err := fsvc.UserRoot(u.ID); err == nil {
-				roots[u.ID] = root
+				out[u.ID] = root
 			}
 		}
-		return roots
-	}, 3*time.Minute)
+		return out
+	}
+	// search index for looking inside documents: new files at once, the
+	// rest in a sync pass a minute after start and then hourly
+	fsvc.Index = files.NewIndex(database)
+	go fsvc.Index.Run(ctx, roots, time.Minute, time.Hour)
+	// thumbnails ahead of time: new uploads at once, older photos without
+	// one in a single pass a few minutes after start
+	go tsvc.RunWarmer(ctx, roots, 3*time.Minute)
 	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
 	if err := srv.Serve(ctx); err != nil {
 		log.Fatal(err)

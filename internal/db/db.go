@@ -112,6 +112,16 @@ var migrations = []string{
 		detail     TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX login_events_user ON login_events(user_id, id);`,
+	// v7: text index for searching inside documents (trigram: any part of a word matches)
+	`CREATE TABLE content_docs(
+		id      INTEGER PRIMARY KEY,
+		user_id INTEGER NOT NULL,
+		path    TEXT NOT NULL,
+		size    INTEGER NOT NULL,
+		mtime   INTEGER NOT NULL,
+		UNIQUE(user_id, path)
+	);
+	CREATE VIRTUAL TABLE content_fts USING fts5(text, tokenize='trigram', content='', contentless_delete=1);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

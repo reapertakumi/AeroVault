@@ -29,6 +29,9 @@ var (
 type Service struct {
 	dataDir string
 
+	// Index, if set, makes searching inside documents fast.
+	Index *Index
+
 	usageMu sync.Mutex
 	usage   map[int64]usageEntry
 

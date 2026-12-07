@@ -133,7 +133,7 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"bytes": n}
 	if abs, err := files.Resolve(root, rel); err == nil {
 		setMTime(r, abs)
-		s.Thumbs.Warm(u.ID, rel, abs)
+		s.written(u.ID, rel, abs)
 		if fi, err := os.Stat(abs); err == nil {
 			out["mtime"] = fi.ModTime().Unix()
 			out["version"] = fileVersion(fi)
@@ -401,7 +401,7 @@ func (s *Server) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if abs, err := files.Resolve(root, up.Path); err == nil {
 		setMTime(r, abs)
-		s.Thumbs.Warm(up.UserID, up.Path, abs)
+		s.written(up.UserID, up.Path, abs)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": up.Path, "size": up.Size})
 }
@@ -413,4 +413,11 @@ func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Uploads.Cancel(up)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// written is told about every file a user wrote (web upload, editor save,
+// WebDAV): its thumbnail and search index entry are made in the background.
+func (s *Server) written(userID int64, rel, abs string) {
+	s.Thumbs.Warm(userID, rel, abs)
+	s.Files.Index.Update(userID, rel, abs)
 }

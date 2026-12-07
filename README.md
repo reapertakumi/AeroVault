@@ -4,10 +4,11 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 
 - **Home screen**: your starred files and folders, the newest photos and videos, and the files you added or changed most recently
 - Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders; big folders start uploading while they are still being read, with a cancel button per file and Cancel all), drag items onto folders to move them, multi-select
-- **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
+- **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files; zoom photos with the mouse wheel, pinch, double-click or +/−, and drag to look around
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM), made in the background right after each upload so folders show pictures at once; video posters are taken from the file by your browser while it uploads
-- Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; 4 files at once, automatic retry, original file dates kept
+- Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; several files at once, automatic retry, and if the connection drops (Wi-Fi out of reach) uploads wait and carry on by themselves; original file dates kept
 - **Text editor with Markdown**: edit notes, config files and code in the browser (*New → Markdown note*, or *Edit* on any text file). Markdown gets a toolbar, live preview side by side, checklists you can tick, tables and code blocks; `.md` files open rendered in the viewer. Saving keeps the old copy as a version and warns if the file changed somewhere else meanwhile
+- **Devices & sessions**: see every signed-in browser and phone, sign out a lost one, and a sign-in history with failed attempts (you are told about them when you sign in)
 - **2-step login** with any authenticator app (Google/Microsoft Authenticator, 2FAS, Aegis, 1Password, Bitwarden), 10 one-time recovery codes, and **app passwords** for WebDAV
 - **Update notice**: admins see when a newer image is out, with the list of changes and the command to update
 - WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
@@ -19,7 +20,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Settings**: dark, light or system theme and an accent colour, saved to your account
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
-- **Search** across all folders: every word must match in any order, accents and capitals ignored, matches in folder names count; filter by type, date, size and folder, and optionally search **inside documents** (text, Markdown, CSV, code, Word, Excel, PowerPoint, OpenDocument)
+- **Search** across all folders: every word must match in any order, accents and capitals ignored, matches in folder names count; filter by type, date, size and folder. It also looks **inside files** (text, Markdown, CSV, code, Word, Excel, PowerPoint, OpenDocument) using a full-text index kept up to date in the background, so it stays fast with thousands of documents
 - Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive. Every backup is **test-restored** automatically
 - **Access from outside** safely with Tailscale or Cloudflare Tunnel (ready-made in `docker-compose.yml`), and a built-in check with speed test to confirm it works from your phone
 - About 15 MB image, about 20–30 MB RAM idle

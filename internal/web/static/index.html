@@ -124,7 +124,7 @@
           <label class="chip" id="sfc-in"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg><select id="sf-in" aria-label="Where">
             <option value="/">Everywhere</option>
           </select></label>
-          <button type="button" class="chip toggle" id="sf-content" aria-pressed="false"><svg class="ic"><use href="/assets/icons.svg#i-file-search"/></svg><span>Inside documents</span></button>
+          <button type="button" class="chip toggle" id="sf-content" aria-pressed="false"><svg class="ic"><use href="/assets/icons.svg#i-file-search"/></svg><span>Inside files</span></button>
           <label class="chip" id="sfc-sort"><svg class="ic"><use href="/assets/icons.svg#i-arrow-down-up"/></svg><select id="sf-sort" aria-label="Sort">
             <option value="">Best match</option><option value="date">Newest</option><option value="name">Name</option><option value="size">Largest</option>
           </select></label>
@@ -188,7 +188,9 @@
               <li>Open File Explorer, right-click <b>This PC</b> and choose <b>Map network drive</b>.</li>
               <li>Paste the address above as the folder and tick <b>Connect using different credentials</b>.</li>
               <li>Enter your username and password.</li>
+              <li>Optional: right-click the new drive → <b>Rename</b> and call it <b>AeroVault</b>.</li>
             </ol>
+            <p class="note">Afterwards Windows shows the drive as <code>\\192.168.1.10@SSL@9999\DavWWWRoot\dav</code> (without <code>@SSL</code> over http). That is just how Windows writes a WebDAV address: <code>@9999</code> is the port and <code>DavWWWRoot</code> stands for the server's top level. It is the same address you entered.</p>
             <p class="note" id="dav-win-note">Windows only sends passwords over <b>https</b>. Over plain http, set <code>BasicAuthLevel</code> to <code>2</code> under <code>HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters</code> and restart the WebClient service, or put AeroVault behind HTTPS.</p>
           </div>
           <div class="card">

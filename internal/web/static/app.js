@@ -645,8 +645,10 @@
   let searchTimer;
   let searchSeq = 0;
   let searchFrom = '/'; // folder the search was started from
-  const sf = { type: '', date: '', size: '', in: '/', sort: '', content: false };
-  const filtersOn = () => !!(sf.type || sf.date || sf.size || sf.in !== '/' || sf.content);
+  // looking inside documents is on unless turned off (remembered on this device)
+  const contentDefault = () => localStorage.getItem('av.searchInside') !== '0';
+  const sf = { type: '', date: '', size: '', in: '/', sort: '', content: contentDefault() };
+  const filtersOn = () => !!(sf.type || sf.date || sf.size || sf.in !== '/' || sf.content !== contentDefault());
   $('search').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     const v = e.target.value.trim();
@@ -658,8 +660,8 @@
   for (const k of ['type', 'date', 'size', 'in', 'sort']) {
     $('sf-' + k).onchange = (e) => { sf[k] = e.target.value; runSearch($('search').value.trim(), true); };
   }
-  $('sf-content').onclick = () => { sf.content = !sf.content; runSearch($('search').value.trim(), true); };
-  $('sf-clear').onclick = () => { Object.assign(sf, { type: '', date: '', size: '', in: '/', content: false }); runSearch($('search').value.trim(), true); };
+  $('sf-content').onclick = () => { sf.content = !sf.content; localStorage.setItem('av.searchInside', sf.content ? '1' : '0'); runSearch($('search').value.trim(), true); };
+  $('sf-clear').onclick = () => { Object.assign(sf, { type: '', date: '', size: '', in: '/', content: contentDefault() }); runSearch($('search').value.trim(), true); };
 
   function dateRange(v) {
     const now = new Date();
@@ -729,22 +731,21 @@
     if (sf.in !== '/') params.set('in', sf.in);
     if (sf.content && v) params.set('content', '1');
     if (sf.sort) params.set('sort', sf.sort);
-    if (fresh) $('search-count').textContent = sf.content && v ? 'Searching inside documents…' : 'Searching…';
+    if (fresh) $('search-count').textContent = sf.content && v ? 'Searching names and inside files…' : 'Searching…';
     let d;
     try { d = await api('GET', '/api/search?' + params); } catch (e) { return toast(e.message, true); }
     if (seq !== searchSeq) return;
     const n = d.total;
     $('search-count').textContent = n ? `${n.toLocaleString()} result${n === 1 ? '' : 's'}` + (d.truncated ? ` · showing the first ${d.items.length}` : '') : 'Search';
     const note = $('search-note');
-    note.classList.toggle('hidden', !(sf.content && (d.contentPartial || !v)));
-    note.textContent = !v ? 'Type some words to search inside documents.'
-      : `Stopped looking inside documents after ${d.contentScanned.toLocaleString()} files to keep the Pi responsive. Narrow the search with a folder, type or date to look further.`;
+    note.classList.toggle('hidden', !(sf.content && v && d.contentPartial));
+    note.textContent = 'Some files are still being indexed, so not all of them were looked inside yet. Try again in a few minutes, or narrow the search with a folder, type or date.';
     const box = $('search-items');
     box.className = 'list search';
     $('search-empty').classList.toggle('hidden', d.items.length > 0);
     $('search-empty').querySelector('h3').textContent = 'Nothing found';
     $('search-empty-hint').textContent = filtersOn() ? 'Try removing a filter.'
-      : sf.content || !v ? 'Try a shorter or different word.' : `Try fewer words, or turn on “Inside documents” to look inside ${d.contentKinds}.`;
+      : sf.content || !v ? 'Try a shorter or different word.' : `Try fewer words, or turn on “Inside files” to look inside ${d.contentKinds}.`;
     box.classList.toggle('hidden', !d.items.length);
     const words = v ? foldText(v).split(/\s+/).filter(Boolean) : [];
     const files = d.items.filter((x) => !x.isDir);
@@ -946,11 +947,13 @@
     renderViewer();
   }
   function closeViewer() {
+    zoomStart(null);
     $('viewer').classList.add('hidden');
     $('v-stage').replaceChildren();
     document.body.style.overflow = '';
   }
   function renderViewer() {
+    zoomStart(null);
     const f = vItems[vIndex];
     if (!f) return closeViewer();
     const p = f.path;
@@ -984,6 +987,7 @@
         node.onerror = () => { spin.remove(); node.replaceWith(fileCard(f, p, 'This image format cannot be shown in your browser.')); };
       }
       stage.replaceChildren(spin, node);
+      zoomStart(node, f);
       preloadNeighbour(vIndex + 1);
       return;
     }
@@ -1062,12 +1066,121 @@
     else if (e.key === 'ArrowLeft') vGo(-1);
     else if (e.key === 'ArrowRight') vGo(1);
     else if (e.key === 'Delete') $('v-delete').click();
+    else if (zoom.img && (e.key === '+' || e.key === '=')) zoomBy(1.5, null, true);
+    else if (zoom.img && e.key === '-') zoomBy(1 / 1.5, null, true);
+    else if (zoom.img && e.key === '0') zoomTo(1, null, true);
   }
+
+  // ---------- picture zoom: mouse wheel, pinch, double-click/tap, drag to move ----------
+  const zoom = { img: null, f: null, s: 1, x: 0, y: 0, full: false };
+  const pointers = new Map();
+  let pinch = null, drag = null, lastTap = 0, zoomHintTimer;
+  function zoomStart(img, f) {
+    Object.assign(zoom, { img, f: f || null, s: 1, x: 0, y: 0, full: false });
+    pointers.clear(); pinch = drag = null;
+    const h = $('v-stage').querySelector('.v-zoom');
+    if (h) h.remove();
+  }
+  function zoomApply(animate) {
+    const i = zoom.img;
+    if (!i) return;
+    i.classList.toggle('anim', !!animate);
+    i.style.transform = zoom.s === 1 && !zoom.x && !zoom.y ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    i.classList.toggle('zoomed', zoom.s > 1);
+    let h = $('v-stage').querySelector('.v-zoom');
+    if (!h) { h = el('div', { class: 'v-zoom' }); $('v-stage').append(h); }
+    h.textContent = Math.round(zoom.s * 100) + '%';
+    h.classList.toggle('hidden', false);
+    clearTimeout(zoomHintTimer);
+    zoomHintTimer = setTimeout(() => h.classList.add('hidden'), 900);
+    // zoomed in a lot: swap the preview for the original, for the fine detail
+    const f = zoom.f;
+    if (zoom.s > 1.6 && !zoom.full && f && BROWSER_IMG.includes(ext(f.name)) && f.size < 40e6) {
+      zoom.full = true;
+      const big = new Image();
+      big.onload = () => { if (zoom.img === i) i.src = big.src; };
+      big.src = contentURL(f.path);
+    }
+  }
+  // keep the picture covering the screen: it cannot be dragged off into the dark
+  function zoomClamp() {
+    const i = zoom.img, st = $('v-stage');
+    const w = i.offsetWidth * zoom.s, h = i.offsetHeight * zoom.s;
+    const mx = Math.max(0, (w - st.clientWidth) / 2), my = Math.max(0, (h - st.clientHeight) / 2);
+    zoom.x = Math.min(mx, Math.max(-mx, zoom.x));
+    zoom.y = Math.min(my, Math.max(-my, zoom.y));
+  }
+  // zoomTo scales to s keeping the point (cx, cy) on the screen where it is
+  function zoomTo(s, pt, animate) {
+    const i = zoom.img;
+    if (!i) return;
+    s = Math.min(8, Math.max(1, s));
+    const r = i.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - zoom.x, cy = r.top + r.height / 2 - zoom.y; // centre before moving
+    const px = pt ? pt.x : cx, py = pt ? pt.y : cy;
+    const qx = (px - cx - zoom.x) / zoom.s, qy = (py - cy - zoom.y) / zoom.s;
+    zoom.x = px - cx - s * qx;
+    zoom.y = py - cy - s * qy;
+    zoom.s = s;
+    if (s === 1) zoom.x = zoom.y = 0;
+    zoomClamp();
+    zoomApply(animate);
+  }
+  const zoomBy = (k, pt, animate) => zoomTo(zoom.s * k, pt, animate);
+  const stage = $('v-stage');
+  stage.addEventListener('wheel', (e) => {
+    if (!zoom.img) return;
+    e.preventDefault();
+    const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines -> pixels
+    zoomBy(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.002)), { x: e.clientX, y: e.clientY }); // ctrlKey: trackpad pinch
+  }, { passive: false });
+  stage.addEventListener('dblclick', (e) => {
+    if (!zoom.img || e.target !== zoom.img) return;
+    zoomTo(zoom.s > 1 ? 1 : 2.5, { x: e.clientX, y: e.clientY }, true);
+  });
+  stage.addEventListener('pointerdown', (e) => {
+    if (!zoom.img || e.target !== zoom.img) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    zoom.img.setPointerCapture(e.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: zoom.s, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      drag = null;
+    } else if (pointers.size === 1 && zoom.s > 1) {
+      drag = { x: e.clientX, y: e.clientY, ox: zoom.x, oy: zoom.y };
+      zoom.img.classList.add('dragging');
+    }
+    if (e.pointerType === 'touch' && pointers.size === 1) {
+      // double tap
+      const now = Date.now();
+      if (now - lastTap < 300) { zoomTo(zoom.s > 1 ? 1 : 2.5, { x: e.clientX, y: e.clientY }, true); lastTap = 0; } else lastTap = now;
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      zoomTo(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, pinch.mid);
+    } else if (drag) {
+      zoom.x = drag.ox + e.clientX - drag.x;
+      zoom.y = drag.oy + e.clientY - drag.y;
+      zoomClamp();
+      zoomApply();
+    }
+  });
+  const pointerEnd = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size < 2) pinch = null;
+    if (!pointers.size) { drag = null; if (zoom.img) zoom.img.classList.remove('dragging'); }
+  };
+  stage.addEventListener('pointerup', pointerEnd);
+  stage.addEventListener('pointercancel', pointerEnd);
   // swipe between items on touch screens
   let touchX = null;
-  $('v-stage').addEventListener('touchstart', (e) => { if (e.touches.length === 1) touchX = e.touches[0].clientX; }, { passive: true });
+  $('v-stage').addEventListener('touchstart', (e) => { touchX = e.touches.length === 1 && zoom.s === 1 ? e.touches[0].clientX : null; }, { passive: true });
   $('v-stage').addEventListener('touchend', (e) => {
-    if (touchX == null) return;
+    if (touchX == null || zoom.s !== 1 || e.touches.length) { touchX = null; return; }
     const dx = e.changedTouches[0].clientX - touchX;
     touchX = null;
     if (Math.abs(dx) > 60) vGo(dx < 0 ? 1 : -1);
@@ -1742,6 +1855,7 @@
       runStart = 0;
       sub = allCount ? fmtSize(totalBytes) : '';
     }
+    if (offlineWaiters) sub = 'Waiting for connection: uploads go on by themselves when the server can be reached again';
     if (failedCount) sub += ` · ${failedCount} failed`;
     if (cancelledCount && !busy) sub += ` · ${cancelledCount} cancelled`;
     $('up-sub').textContent = sub;
@@ -1758,7 +1872,7 @@
     // the file list follows along, at most every 3 s while uploading
     clearTimeout(refreshTimer);
     const wait = running() ? Math.max(0, 3000 - (Date.now() - lastRefresh)) : 0;
-    refreshTimer = setTimeout(() => { lastRefresh = Date.now(); if (view === 'files') loadFiles(); loadMe(); }, wait);
+    refreshTimer = setTimeout(() => { lastRefresh = Date.now(); if (view === 'files') loadFiles(); loadMe().catch(() => {}); }, wait);
   }
   function pump() {
     while (queue.length && active.size < (queue[0].file.size > SMALL_FILE ? BIG_AT_ONCE : SMALL_AT_ONCE)) {
@@ -1802,6 +1916,29 @@
     return p;
   }
 
+  // waitForServer returns once the server answers again (Wi-Fi back, Pi
+  // back up). Uploads wait for it instead of failing.
+  let offlineWaiters = 0;
+  async function waitForServer(signal) {
+    offlineWaiters++;
+    updateTotal();
+    try {
+      for (;;) {
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        try {
+          const r = await fetch('/healthz', { cache: 'no-store', signal });
+          if (r.ok) return;
+        } catch (e) { if (signal.aborted) throw e; }
+        await new Promise((res) => {
+          const done = () => { clearTimeout(t); removeEventListener('online', done); signal.removeEventListener('abort', done); res(); };
+          const t = setTimeout(done, 5000);
+          addEventListener('online', done);
+          signal.addEventListener('abort', done);
+        });
+      }
+    } finally { offlineWaiters--; updateTotal(); }
+  }
+
   // uploadFile resolves to done, skipped, failed or cancelled.
   async function uploadFile(job) {
     const { file, path, row } = job;
@@ -1815,6 +1952,16 @@
     const count = (n) => { sent += n; sentBytes += n; };
     const pause = (ms) => new Promise((res) => setTimeout(res, ms));
     const aborted = () => new DOMException('Cancelled', 'AbortError');
+    // run a request again once the server is back, if the network dropped
+    const net = async (fn) => {
+      for (;;) {
+        try { return await fn(); } catch (e) {
+          if (signal.aborted || !(e instanceof TypeError)) throw e;
+          meta.textContent = 'Waiting for connection…';
+          await waitForServer(signal);
+        }
+      }
+    };
     const doneText = () => {
       const secs = (performance.now() - started) / 1000;
       meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
@@ -1829,7 +1976,14 @@
             try {
               r = await fetch(`/api/files/content?path=${q(path)}&overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: file, signal });
             } catch (e) {
-              if (signal.aborted || attempt >= 5) throw e;
+              if (signal.aborted) throw e;
+              if (attempt >= 3 || !navigator.onLine) {
+                meta.textContent = 'Waiting for connection…';
+                await waitForServer(signal);
+                meta.textContent = 'Starting…';
+                attempt = 0;
+                continue;
+              }
               meta.textContent = `Connection hiccup, retrying (${attempt})…`;
               await pause(1000 * attempt);
               continue;
@@ -1854,7 +2008,7 @@
         return 'done';
       }
       try {
-        up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
+        up = await net(() => api('POST', '/api/uploads', { path, size: file.size, overwrite }));
       } catch (e) {
         if (!/exists/.test(e.message)) throw e;
         if (!(await askReplace(job))) return 'skipped';
@@ -1883,7 +2037,15 @@
               if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
               break;
             } catch (e) {
-              if (signal.aborted || attempt >= 5) throw e;
+              if (signal.aborted) throw e;
+              if (e instanceof TypeError && (attempt >= 3 || !navigator.onLine)) {
+                // network gone: wait for it, then carry on where this file was
+                meta.textContent = 'Waiting for connection…';
+                await waitForServer(signal);
+                attempt = 0;
+                continue;
+              }
+              if (attempt >= 5) throw e;
               meta.textContent = `Connection hiccup, retrying (${attempt})…`;
               await pause(1000 * attempt);
             }
@@ -1894,7 +2056,7 @@
       };
       await Promise.all(Array.from({ length: Math.min(PARALLEL, offsets.length) }, worker));
       if (signal.aborted) throw aborted();
-      await api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`);
+      await net(() => api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`));
       posterFromUpload(file, path);
       progress();
       doneText();

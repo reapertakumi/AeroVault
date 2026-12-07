@@ -194,6 +194,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	o := files.SearchOptions{
 		Query: v.Get("q"), Type: v.Get("type"), From: num("from"), To: num("to"),
 		MinSize: num("min"), MaxSize: num("max"), In: v.Get("in"), Content: v.Get("content") == "1", Sort: v.Get("sort"),
+		UserID: userFrom(r).ID,
 	}
 	if o.In == "" {
 		o.In = "/"

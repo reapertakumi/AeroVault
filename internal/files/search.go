@@ -30,6 +30,7 @@ type SearchOptions struct {
 	Content bool   // also look inside text files and documents
 	Sort    string // "relevance" (default), "name", "date", "size"
 	Limit   int    // results returned, default 500
+	UserID  int64  // whose index to use (0: no index, read the files)
 }
 
 // Hit is one search result.
@@ -100,6 +101,10 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 	sizeFilter := o.MinSize > 0 || o.MaxSize > 0
 
 	contentOn := o.Content && len(words) > 0
+	var idx *searchIndex
+	if contentOn {
+		idx = s.Index.lookup(o.UserID, words)
+	}
 	deadline := time.Now().Add(contentTime)
 	var spent int64
 	var sc scanner                // buffers reused for every document read
@@ -168,6 +173,26 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 			if contentKind(name, size) == "" {
 				return nil
 			}
+			if idx != nil {
+				rel, _ := filepath.Rel(root, p)
+				rel = "/" + filepath.ToSlash(rel)
+				st, indexed := idx.docs[rel]
+				fresh := indexed && st.size == size && st.mtime == info.ModTime().UnixNano()
+				if fresh && idx.usable && !idx.hits[rel] {
+					return nil // the index says the words are not in it
+				}
+				if fresh {
+					// a hit: read it for the snippet (and to be sure), whatever the budget
+					text, _ := sc.read(p, name, size)
+					snip, ok := sc.find(text, words)
+					if !ok {
+						return nil
+					}
+					match, score, snippet = "content", 10, snip
+					goto found
+				}
+				s.Index.Update(o.UserID, rel, p) // not indexed yet: next time it will be
+			}
 			if time.Now().After(deadline) || spent > contentBudget {
 				res.ContentPartial = true
 				return nil
@@ -181,6 +206,7 @@ func (s *Service) Search(ctx context.Context, root string, o SearchOptions) (Sea
 			}
 			match, score, snippet = "content", 10, snip
 		}
+	found:
 		rel, _ := filepath.Rel(root, p)
 		res.Total++
 		if len(res.Hits) < maxHits {
