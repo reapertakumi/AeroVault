@@ -3,7 +3,7 @@
 A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, Docker Compose.
 
 - **Home screen**: your starred files and folders, the newest photos and videos, and the files you added or changed most recently
-- Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders), drag items onto folders to move them, multi-select
+- Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders; big folders start uploading while they are still being read, with a cancel button per file and Cancel all), drag items onto folders to move them, multi-select
 - **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM), made in the background right after each upload so folders show pictures at once; video posters are taken from the file by your browser while it uploads
 - Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; 4 files at once, automatic retry, original file dates kept
@@ -209,6 +209,21 @@ docker compose start aerovault
 ```
 
 From a downloaded archive: `tar --zstd -xf aerovault-<snapshot>.tar.zst`, then copy the files the same way.
+
+## Start over (erase everything)
+
+This deletes every account, file, trash, version and setting. Backups in `./backups` are kept unless you delete them too.
+
+```sh
+cd ~/aerovault
+docker compose down
+sudo rm -rf ./data            # everything: database, files, thumbnails, HTTPS keys
+# sudo rm -rf ./backups       # only if you also want the snapshots gone
+mkdir -p data && sudo chown 1000:1000 data
+docker compose up -d
+```
+
+Open the web page again and it asks you to create the admin account, like the first time.
 
 ## Migrating from OxiCloud
 

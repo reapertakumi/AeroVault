@@ -3,7 +3,6 @@
   const $ = (id) => document.getElementById(id);
   const SPRITE = '/assets/icons.svg';
   const PARALLEL = 3; // concurrent chunk requests per file
-  const FILES_AT_ONCE = 4; // files uploading at the same time
   const SMALL_FILE = 16 << 20; // files up to this size go in one request
 
   let me = null;
@@ -1542,13 +1541,29 @@
   }
 
   // ---------- uploads ----------
-  $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.name }))); e.target.value = ''; };
-  $('btn-uploads-close').onclick = () => {
-    if (activeUploads || queue.length) return toast('Uploads still running', true);
-    $('uploads').classList.add('hidden'); $('up-list').replaceChildren(); totalBytes = sentBytes = 0;
+  const canPickFolder = 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('btn-upload').onclick = (e) => {
+    if (!canPickFolder) return $('file-input').click();
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, [
+      { icon: 'files', label: 'Files', run: () => $('file-input').click() },
+      { icon: 'folder-input', label: 'Folder', run: () => $('folder-input').click() },
+    ]);
   };
+  $('file-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.name })), newBatch()); e.target.value = ''; };
+  $('folder-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.webkitRelativePath || f.name })), newBatch()); e.target.value = ''; };
+  $('btn-uploads-close').onclick = async () => {
+    if (running()) {
+      const v = await modal({ title: 'Stop uploading?', text: 'Files not uploaded yet are cancelled. Files already uploaded stay.', ok: 'Stop uploads', danger: true });
+      if (!v) return;
+      cancelAll();
+    }
+    $('uploads').classList.add('hidden'); $('up-list').replaceChildren();
+    totalBytes = sentBytes = doneCount = allCount = failedCount = cancelledCount = 0;
+  };
+  $('btn-uploads-cancel').onclick = cancelAll;
   $('btn-uploads-toggle').onclick = () => $('uploads').classList.toggle('collapsed');
+  addEventListener('beforeunload', (e) => { if (running()) e.preventDefault(); });
 
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   let dragDepth = 0;
@@ -1565,75 +1580,242 @@
     e.preventDefault();
     dragDepth = 0;
     $('drop').classList.add('hidden');
-    if (view !== 'files') location.hash = '#/files/';
+    // entries must be taken before the first await: the drop data goes away after
     const items = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
-    const out = [];
-    if (items.length) for (const it of items) await walkEntry(it, '', out);
-    else for (const f of e.dataTransfer.files) out.push({ file: f, rel: f.name });
-    enqueue(out);
+    const loose = items.length ? [] : [...e.dataTransfer.files].map((f) => ({ file: f, rel: f.name }));
+    const batch = newBatch();
+    if (view !== 'files') location.hash = '#/files/';
+    if (!items.length) return enqueue(loose, batch);
+    // Big folders take a while to list: show the panel at once and start
+    // uploading the first files while the rest are still being found.
+    batch.scanning = true;
+    scans.add(batch);
+    showPanel();
+    const found = [];
+    const flush = () => { if (found.length) enqueue(found.splice(0), batch); };
+    const timer = setInterval(flush, 250);
+    try {
+      await Promise.all(items.map((it) => walkEntry(it, '', (f) => { found.push(f); if (found.length >= 100) flush(); }, batch)));
+    } catch (err) {
+      toast('Some files could not be read: ' + err.message, true);
+    } finally {
+      clearInterval(timer);
+      flush();
+      batch.scanning = false;
+      scans.delete(batch);
+      updateTotal();
+    }
   });
 
-  async function walkEntry(entry, prefix, out) {
+  // walkEntry lists a dropped folder, reading many files at once.
+  const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
+  let readers = 0;
+  const readerWait = [];
+  async function readFile(entry) {
+    while (readers >= 32) await new Promise((r) => readerWait.push(r));
+    readers++;
+    try { return await new Promise((res, rej) => entry.file(res, rej)); }
+    finally { readers--; const w = readerWait.shift(); if (w) w(); }
+  }
+  async function walkEntry(entry, prefix, emit, batch) {
+    if (batch.cancelled) return;
     if (entry.isFile) {
-      const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ file, rel: prefix + file.name });
-    } else if (entry.isDirectory) {
-      const reader = entry.createReader();
-      let batch;
-      do {
-        batch = await new Promise((res, rej) => reader.readEntries(res, rej));
-        for (const c of batch) await walkEntry(c, prefix + entry.name + '/', out);
-      } while (batch.length);
+      if (JUNK.test(entry.name)) return;
+      const file = await readFile(entry).catch(() => null);
+      if (file && !batch.cancelled) emit({ file, rel: prefix + file.name });
+      return;
     }
+    if (!entry.isDirectory) return;
+    const reader = entry.createReader();
+    const work = [];
+    for (;;) {
+      const kids = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!kids.length || batch.cancelled) break;
+      work.push(...kids.map((c) => walkEntry(c, prefix + entry.name + '/', emit, batch)));
+    }
+    await Promise.all(work);
   }
 
-  const queue = [];
-  let activeUploads = 0;
-  let totalBytes = 0;
-  let sentBytes = 0;
-  let doneCount = 0;
-  let allCount = 0;
-  function enqueue(list) {
-    if (!list.length) return;
-    $('uploads').classList.remove('hidden', 'collapsed');
-    const dest = view === 'files' ? cwd : '/';
+  const queue = []; // waiting
+  const active = new Set(); // uploading now
+  const inFlight = new Set(); // paths waiting or uploading: dropping the same folder twice adds nothing
+  const scans = new Set(); // dropped folders still being listed
+  const ROWS_WAITING = 20; // waiting files shown in the list; the rest are counted
+  const ROWS_KEEP = 150; // finished rows kept in the list
+  let totalBytes = 0, sentBytes = 0, doneCount = 0, allCount = 0, failedCount = 0, cancelledCount = 0;
+  let runStart = 0, runBase = 0;
+  const running = () => active.size > 0 || queue.length > 0 || scans.size > 0;
+  const newBatch = () => ({ dest: view === 'files' ? cwd : '/', count: 0, scanning: false, cancelled: false, conflict: '' });
+  const showPanel = () => { $('uploads').classList.remove('hidden', 'collapsed'); updateTotal(); };
+
+  function enqueue(list, batch) {
+    if (batch.cancelled) return;
+    showPanel();
     for (const { file, rel } of list) {
-      const row = el('div', { class: 'up' }, iconFor(file.name),
-        el('div', {}, el('div', { class: 'n', title: rel }, rel), el('div', { class: 'bar' }, el('i')), el('div', { class: 'm' }, 'Waiting…')));
-      $('up-list').prepend(row);
-      queue.push({ file, path: join(dest, rel), row });
+      if (JUNK.test(file.name)) continue;
+      const path = join(batch.dest, rel);
+      if (inFlight.has(path)) continue;
+      inFlight.add(path);
+      const job = { file, rel, path, batch, ctrl: new AbortController(), state: '' };
+      queue.push(job);
+      batch.count++;
       totalBytes += file.size;
       allCount++;
     }
+    fillRows();
     updateTotal();
     pump();
   }
-  function updateTotal() {
-    $('up-total').style.width = (totalBytes ? (sentBytes / totalBytes) * 100 : 0).toFixed(1) + '%';
-    $('up-title').textContent = activeUploads || queue.length ? `Uploading ${doneCount} of ${allCount}` : `${doneCount} of ${allCount} uploaded`;
+  function makeRow(job) {
+    job.row = el('div', { class: 'up' }, iconFor(job.file.name),
+      el('div', {}, el('div', { class: 'n', title: job.rel }, job.rel), el('div', { class: 'bar' }, el('i')), el('div', { class: 'm' }, 'Waiting…')),
+      el('button', { class: 'icon-btn x', title: 'Cancel', onclick: () => cancelJob(job) }, icon('x')));
+    $('up-list').append(job.row);
   }
-  let refreshTimer;
-  function pump() {
-    while (activeUploads < FILES_AT_ONCE && queue.length) {
-      const job = queue.shift();
-      activeUploads++;
-      uploadFile(job).finally(() => {
-        activeUploads--;
-        updateTotal();
-        pump();
-        clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(() => { if (view === 'files') loadFiles(); loadMe(); }, activeUploads || queue.length ? 1500 : 0);
-      });
+  // fillRows shows the next few waiting files and drops old finished rows.
+  function fillRows() {
+    for (let i = 0; i < Math.min(ROWS_WAITING, queue.length); i++) if (!queue[i].row) makeRow(queue[i]);
+    const list = $('up-list');
+    let extra = list.children.length - ROWS_KEEP - ROWS_WAITING - active.size;
+    for (const r of [...list.children].reverse()) {
+      if (extra <= 0) break;
+      if (r.matches('.done, .err, .cancelled, .skipped')) { r.remove(); extra--; }
     }
   }
+  function cancelJob(job) {
+    if (job.state === 'active') return job.ctrl.abort();
+    if (job.state) { if (job.row) job.row.remove(); return; } // finished: x removes it from the list
+    const i = queue.indexOf(job);
+    if (i >= 0) queue.splice(i, 1);
+    settle(job, 'cancelled');
+    fillRows();
+    updateTotal();
+  }
+  function cancelAll() {
+    for (const b of scans) b.cancelled = true;
+    scans.clear();
+    for (const j of queue.splice(0)) settle(j, 'cancelled');
+    for (const j of active) j.ctrl.abort();
+    updateTotal();
+  }
+  function settle(job, res) {
+    job.state = res;
+    inFlight.delete(job.path);
+    if (res === 'cancelled') { allCount--; cancelledCount++; totalBytes -= job.file.size; }
+    else doneCount++;
+    if (res === 'failed') failedCount++;
+    if (res === 'skipped') sentBytes += job.file.size;
+    if (!job.row) return;
+    job.row.classList.add(res === 'failed' ? 'err' : res);
+    if (res === 'cancelled') job.row.querySelector('.m').textContent = 'Cancelled';
+    if (res === 'skipped') job.row.querySelector('.m').textContent = 'Skipped: already there';
+    job.row.querySelector('.x').title = 'Remove from list';
+  }
 
-  async function uploadFile({ file, path, row }) {
+  let drawQueued = false;
+  function updateTotal() {
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(drawTotal);
+  }
+  function drawTotal() {
+    drawQueued = false;
+    const busy = running();
+    if (busy && !runStart) { runStart = performance.now(); runBase = sentBytes; }
+    const finding = scans.size > 0;
+    $('up-total').style.width = (totalBytes ? (sentBytes / totalBytes) * 100 : 0).toFixed(1) + '%';
+    $('up-total').parentElement.classList.toggle('busy', finding && !sentBytes);
+    $('up-title').textContent = finding ? `Finding files… ${allCount} so far`
+      : busy ? `Uploading ${doneCount} of ${allCount}` : `${doneCount} of ${allCount} uploaded`;
+    let sub = '';
+    if (busy) {
+      const secs = (performance.now() - runStart) / 1000;
+      const rate = Math.max(0, sentBytes - runBase) / Math.max(secs, 0.001);
+      sub = `${fmtSize(sentBytes)} of ${fmtSize(totalBytes)}` + (secs > 2 && rate > 0 ? ` · ${fmtSize(rate)}/s` : '');
+      const left = rate > 0 && !finding ? (totalBytes - sentBytes) / rate : 0;
+      if (secs > 4 && left > 5) sub += left > 90 ? ` · about ${Math.round(left / 60)} min left` : ` · ${Math.ceil(left)} s left`;
+    } else {
+      runStart = 0;
+      sub = allCount ? fmtSize(totalBytes) : '';
+    }
+    if (failedCount) sub += ` · ${failedCount} failed`;
+    if (cancelledCount && !busy) sub += ` · ${cancelledCount} cancelled`;
+    $('up-sub').textContent = sub;
+    $('btn-uploads-cancel').classList.toggle('hidden', !busy);
+    const hidden = queue.length - Math.min(queue.length, ROWS_WAITING);
+    $('up-more').textContent = hidden ? `+ ${hidden} more waiting` : '';
+    $('up-more').classList.toggle('hidden', !hidden);
+  }
+
+  const SMALL_AT_ONCE = 6, BIG_AT_ONCE = 3;
+  let lastRefresh = 0;
+  let refreshTimer;
+  function refreshSoon() {
+    // the file list follows along, at most every 3 s while uploading
+    clearTimeout(refreshTimer);
+    const wait = running() ? Math.max(0, 3000 - (Date.now() - lastRefresh)) : 0;
+    refreshTimer = setTimeout(() => { lastRefresh = Date.now(); if (view === 'files') loadFiles(); loadMe(); }, wait);
+  }
+  function pump() {
+    while (queue.length && active.size < (queue[0].file.size > SMALL_FILE ? BIG_AT_ONCE : SMALL_AT_ONCE)) {
+      const job = queue.shift();
+      if (!job.row) makeRow(job);
+      $('up-list').prepend(job.row); // uploading now on top, then finished, then waiting
+      job.state = 'active';
+      active.add(job);
+      uploadFile(job).then((res) => {
+        active.delete(job);
+        settle(job, res);
+        fillRows();
+        updateTotal();
+        pump();
+        refreshSoon();
+      });
+    }
+    fillRows();
+  }
+
+  // askReplace asks what to do with a file that is already there, one
+  // question at a time, and can answer for the rest of the upload.
+  let asking = Promise.resolve();
+  function askReplace(job) {
+    const b = job.batch;
+    const p = asking.then(async () => {
+      if (b.conflict) return b.conflict === 'replace';
+      if (job.ctrl.signal.aborted) return false;
+      const many = b.count > 1 || b.scanning;
+      const v = await modal({
+        title: 'File already exists', text: `"${job.path}" is already there.`, ok: 'OK',
+        fields: [{ id: 'do', label: 'What to do', type: 'select', value: 'replace', options: [
+          ['replace', 'Replace it'], ['skip', 'Skip it'],
+          ...(many ? [['replace-all', 'Replace all files already there'], ['skip-all', 'Skip all files already there']] : [])] }],
+      });
+      const d = v ? v.do : 'skip';
+      if (d.endsWith('-all')) b.conflict = d.slice(0, -4);
+      return d.startsWith('replace');
+    });
+    asking = p.catch(() => {});
+    return p;
+  }
+
+  // uploadFile resolves to done, skipped, failed or cancelled.
+  async function uploadFile(job) {
+    const { file, path, row } = job;
+    const signal = job.ctrl.signal;
     const bar = row.querySelector('.bar i');
     const meta = row.querySelector('.m');
     const started = performance.now();
     let overwrite = false;
     let sent = 0;
+    let up = null;
     const count = (n) => { sent += n; sentBytes += n; };
+    const pause = (ms) => new Promise((res) => setTimeout(res, ms));
+    const aborted = () => new DOMException('Cancelled', 'AbortError');
+    const doneText = () => {
+      const secs = (performance.now() - started) / 1000;
+      meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
+    };
+    meta.textContent = 'Starting…';
     try {
       if (file.size <= SMALL_FILE) {
         // One request: no session, no finish call. Most photos take this path.
@@ -1641,46 +1823,41 @@
           for (let attempt = 1; ; attempt++) {
             let r;
             try {
-              r = await fetch(`/api/files/content?path=${q(path)}&overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: file });
+              r = await fetch(`/api/files/content?path=${q(path)}&overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: file, signal });
             } catch (e) {
-              if (attempt >= 5) throw e;
+              if (signal.aborted || attempt >= 5) throw e;
               meta.textContent = `Connection hiccup, retrying (${attempt})…`;
-              await new Promise((res) => setTimeout(res, 1000 * attempt));
+              await pause(1000 * attempt);
               continue;
             }
             if (r.ok) return;
             const msg = (await r.json().catch(() => ({}))).error || r.statusText;
-            if (r.status >= 500 && attempt < 5) { await new Promise((res) => setTimeout(res, 1000 * attempt)); continue; }
+            if (r.status >= 500 && attempt < 5 && !signal.aborted) { await pause(1000 * attempt); continue; }
             throw new Error(msg);
           }
         };
         try { await put(); }
         catch (e) {
-          if (!/exists/.test(e.message)) throw e;
-          const v = await modal({ title: 'File already exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
-          if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; return; }
+          if (signal.aborted || !/exists/.test(e.message)) throw e;
+          if (!(await askReplace(job))) return 'skipped';
           overwrite = true;
           await put();
         }
         count(file.size);
         posterFromUpload(file, path);
         bar.style.width = '100%';
-        row.classList.add('done');
-        const secs = (performance.now() - started) / 1000;
-        meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
-        updateTotal();
-        return;
+        doneText();
+        return 'done';
       }
-      let up;
       try {
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       } catch (e) {
         if (!/exists/.test(e.message)) throw e;
-        const v = await modal({ title: 'File already exists', text: `"${path}" already exists. Replace it?`, ok: 'Replace', danger: true });
-        if (!v) { meta.textContent = 'Skipped'; sentBytes += file.size; return; }
+        if (!(await askReplace(job))) return 'skipped';
         overwrite = true;
         up = await api('POST', '/api/uploads', { path, size: file.size, overwrite });
       }
+      if (signal.aborted) throw aborted();
       const chunk = up.chunkSize;
       const offsets = [];
       for (let o = 0; o < file.size; o += chunk) offsets.push(o);
@@ -1693,18 +1870,18 @@
         updateTotal();
       };
       const worker = async () => {
-        while (offsets.length) {
+        while (offsets.length && !signal.aborted) {
           const off = offsets.shift();
           const blob = file.slice(off, off + chunk);
           for (let attempt = 1; ; attempt++) {
             try {
-              const r = await fetch(`/api/uploads/${up.id}?offset=${off}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: blob });
+              const r = await fetch(`/api/uploads/${up.id}?offset=${off}`, { method: 'PUT', headers: { 'X-AV': '1' }, body: blob, signal });
               if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
               break;
             } catch (e) {
-              if (attempt >= 5) throw e;
+              if (signal.aborted || attempt >= 5) throw e;
               meta.textContent = `Connection hiccup, retrying (${attempt})…`;
-              await new Promise((res) => setTimeout(res, 1000 * attempt));
+              await pause(1000 * attempt);
             }
           }
           count(blob.size);
@@ -1712,19 +1889,22 @@
         }
       };
       await Promise.all(Array.from({ length: Math.min(PARALLEL, offsets.length) }, worker));
+      if (signal.aborted) throw aborted();
       await api('POST', `/api/uploads/${up.id}/finish?overwrite=${overwrite ? 1 : 0}&mtime=${file.lastModified || 0}`);
       posterFromUpload(file, path);
       progress();
-      row.classList.add('done');
-      const secs = (performance.now() - started) / 1000;
-      meta.textContent = `${fmtSize(file.size)} · done in ${secs < 1 ? '<1' : Math.round(secs)} s`;
+      doneText();
+      return 'done';
     } catch (e) {
-      row.classList.add('err');
+      if (signal.aborted) {
+        if (up) fetch(`/api/uploads/${up.id}`, { method: 'DELETE', headers: { 'X-AV': '1' } }).catch(() => {});
+        sentBytes -= sent;
+        return 'cancelled';
+      }
       bar.style.width = '100%';
       meta.textContent = 'Failed: ' + e.message;
       sentBytes += file.size - sent;
-    } finally {
-      doneCount++;
+      return 'failed';
     }
   }
 

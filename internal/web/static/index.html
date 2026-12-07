@@ -52,6 +52,7 @@
       <button class="btn" id="btn-mkdir" title="New folder, text file or note"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg><span class="hide-sm">New</span></button>
       <button class="btn primary" id="btn-upload" title="Upload"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg><span class="hide-sm">Upload</span></button>
       <input type="file" id="file-input" multiple class="hidden">
+      <input type="file" id="folder-input" webkitdirectory multiple class="hidden">
     </header>
 
     <main id="content">
@@ -388,8 +389,10 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
     <button class="icon-btn" id="btn-uploads-toggle" title="Collapse"><svg class="ic"><use href="/assets/icons.svg#i-chevron-right"/></svg></button>
     <button class="icon-btn" id="btn-uploads-close" title="Close"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
   </div>
+  <div class="up-sub"><span id="up-sub"></span><button class="link danger hidden" id="btn-uploads-cancel">Cancel all</button></div>
   <div class="meter"><i id="up-total"></i></div>
   <div id="up-list"></div>
+  <div class="up-more hidden" id="up-more"></div>
 </div>
 
 <!-- Media viewer -->
