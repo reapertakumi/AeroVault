@@ -1,0 +1,7 @@
+.git
+.github
+data
+backups
+rclone
+*.md
+docker-compose.yml

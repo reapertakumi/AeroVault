@@ -1,0 +1,335 @@
+package web
+
+import (
+	"archive/zip"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+
+	"github.com/reapertakumi/aerovault/internal/files"
+)
+
+// userRoot returns the logged-in user's root dir.
+func (s *Server) userRoot(w http.ResponseWriter, r *http.Request) (string, bool) {
+	root, err := s.Files.UserRoot(userFrom(r).ID)
+	if err != nil {
+		fileErr(w, err)
+		return "", false
+	}
+	return root, true
+}
+
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	p := r.URL.Query().Get("path")
+	clean, err := files.CleanRel(p)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	entries, err := s.Files.List(root, clean)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": clean, "entries": entries})
+}
+
+func contentDisposition(kind, name string) string {
+	return kind + `; filename*=UTF-8''` + url.PathEscape(name)
+}
+
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	abs, err := files.Resolve(root, r.URL.Query().Get("path"))
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
+		jsonErr(w, http.StatusBadRequest, "not a file")
+		return
+	}
+	kind := "inline"
+	if r.URL.Query().Get("download") == "1" {
+		kind = "attachment"
+	}
+	ctype := mime.TypeByExtension(filepath.Ext(fi.Name()))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	// Never render user HTML/SVG inline on our origin.
+	if kind == "inline" && (ctype == "text/html; charset=utf-8" || ctype == "image/svg+xml" || path.Ext(fi.Name()) == ".html" || path.Ext(fi.Name()) == ".htm") {
+		ctype = "text/plain; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", contentDisposition(kind, fi.Name()))
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range + resume + ETag-ish via Last-Modified
+}
+
+// handlePut streams a whole file in a single request (good for small files).
+func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	rel := r.URL.Query().Get("path")
+	if r.URL.Query().Get("overwrite") != "1" {
+		if abs, err := files.Resolve(root, rel); err == nil {
+			if _, err := os.Stat(abs); err == nil {
+				fileErr(w, files.ErrExists)
+				return
+			}
+		}
+	}
+	if err := s.Files.CheckQuota(u.ID, u.QuotaBytes, max(r.ContentLength, 0)+s.Uploads.PendingBytes(u.ID)); err != nil {
+		fileErr(w, err)
+		return
+	}
+	n, err := s.Files.WriteStream(u.ID, root, rel, r.Body)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"bytes": n})
+}
+
+type pathReq struct {
+	Path string `json:"path"`
+}
+
+func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req pathReq
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !files.ValidName(path.Base(req.Path)) {
+		fileErr(w, files.ErrBadPath)
+		return
+	}
+	if err := s.Files.Mkdir(root, req.Path); err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !files.ValidName(path.Base(req.To)) {
+		fileErr(w, files.ErrBadPath)
+		return
+	}
+	if err := s.Files.Move(root, req.From, req.To); err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Paths []string `json:"paths"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	for _, p := range req.Paths {
+		if err := s.Files.Delete(userFrom(r).ID, root, p); err != nil {
+			fileErr(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleZip streams a folder as an uncompressed zip (fast, low CPU on the Pi).
+func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	abs, err := files.Resolve(root, r.URL.Query().Get("path"))
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	fi, err := os.Stat(abs)
+	if err != nil || !fi.IsDir() {
+		jsonErr(w, http.StatusBadRequest, "not a folder")
+		return
+	}
+	name := filepath.Base(abs)
+	if abs == filepath.Clean(root) {
+		name = "files"
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", contentDisposition("attachment", name+".zip"))
+	zw := zip.NewWriter(w)
+	filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(abs, p)
+		hdr, _ := zip.FileInfoHeader(info)
+		hdr.Name = filepath.ToSlash(filepath.Join(name, rel))
+		hdr.Method = zip.Store
+		dst, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil
+		}
+		_, err = io.Copy(dst, f)
+		f.Close()
+		return err
+	})
+	zw.Close()
+}
+
+// ---- chunked uploads ----
+
+func (s *Server) handleUploadCreate(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Path      string `json:"path"`
+		Size      int64  `json:"size"`
+		Overwrite bool   `json:"overwrite"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	clean, err := files.CleanRel(req.Path)
+	if err != nil || !files.ValidName(path.Base(clean)) {
+		fileErr(w, files.ErrBadPath)
+		return
+	}
+	if !req.Overwrite {
+		if abs, err := files.Resolve(root, clean); err == nil {
+			if _, err := os.Stat(abs); err == nil {
+				fileErr(w, files.ErrExists)
+				return
+			}
+		}
+	}
+	if err := s.Files.CheckQuota(u.ID, u.QuotaBytes, req.Size+s.Uploads.PendingBytes(u.ID)); err != nil {
+		fileErr(w, err)
+		return
+	}
+	up, err := s.Uploads.Create(u.ID, root, clean, req.Size)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": up.ID, "chunkSize": min(s.Cfg.MaxChunk, 8<<20)})
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) (*files.Upload, bool) {
+	up, err := s.Uploads.Get(userFrom(r).ID, r.PathValue("id"))
+	if err != nil {
+		fileErr(w, err)
+		return nil, false
+	}
+	return up, true
+}
+
+func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
+	up, ok := s.upload(w, r)
+	if !ok {
+		return
+	}
+	offs, received := up.Offsets()
+	writeJSON(w, http.StatusOK, map[string]any{"id": up.ID, "size": up.Size, "received": received, "offsets": offs})
+}
+
+func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
+	up, ok := s.upload(w, r)
+	if !ok {
+		return
+	}
+	off, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || r.ContentLength <= 0 || r.ContentLength > s.Cfg.MaxChunk {
+		jsonErr(w, http.StatusBadRequest, "need offset and a Content-Length up to the chunk limit")
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, s.Cfg.MaxChunk)
+	if err := s.Uploads.WriteChunk(up, off, r.ContentLength, body); err != nil {
+		fileErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
+	up, ok := s.upload(w, r)
+	if !ok {
+		return
+	}
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Uploads.Finish(up, root, r.URL.Query().Get("overwrite") == "1"); err != nil {
+		fileErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": up.Path, "size": up.Size})
+}
+
+func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
+	up, ok := s.upload(w, r)
+	if !ok {
+		return
+	}
+	s.Uploads.Cancel(up)
+	w.WriteHeader(http.StatusNoContent)
+}

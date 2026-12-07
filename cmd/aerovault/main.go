@@ -1,0 +1,149 @@
+// AeroVault: a small self-hosted cloud for the Raspberry Pi.
+//
+//	aerovault serve                       run the server (default)
+//	aerovault healthcheck                 exit 0 if the server answers /healthz
+//	aerovault create-admin USER PASSWORD  create an admin account
+//	aerovault reset-password USER PASSWORD
+//	aerovault backup                      take a snapshot now
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata" // TZ support in a scratch image
+
+	"github.com/reapertakumi/aerovault/internal/auth"
+	"github.com/reapertakumi/aerovault/internal/backup"
+	"github.com/reapertakumi/aerovault/internal/config"
+	"github.com/reapertakumi/aerovault/internal/db"
+	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/web"
+)
+
+var version = "dev" // set at build time with -ldflags "-X main.version=..."
+
+func main() {
+	log.SetFlags(log.LstdFlags)
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println(version)
+		return
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "healthcheck":
+		os.Exit(healthcheck(cfg))
+	case "serve", "create-admin", "reset-password", "backup":
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q (serve|healthcheck|create-admin|reset-password|backup)\n", cmd)
+		os.Exit(2)
+	}
+
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		log.Fatal(err)
+	}
+	database, err := db.Open(filepath.Join(cfg.DataDir, "aerovault.db"))
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer database.Close()
+	store := auth.NewStore(database)
+	fsvc, err := files.New(cfg.DataDir)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+	bm := &backup.Manager{DB: database, FilesDir: fsvc.FilesDir(), BackupDir: cfg.BackupDir, Keep: cfg.BackupKeep}
+
+	switch cmd {
+	case "create-admin", "reset-password":
+		if len(os.Args) != 4 {
+			log.Fatalf("usage: aerovault %s USER PASSWORD", cmd)
+		}
+		if cmd == "create-admin" {
+			u, err := store.CreateUser(os.Args[2], os.Args[3], true, 0)
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("created admin %q (id %d)\n", u.Username, u.ID)
+		} else {
+			var id int64
+			if err := database.QueryRow(`SELECT id FROM users WHERE username=?`, os.Args[2]).Scan(&id); err != nil {
+				log.Fatalf("user %q not found", os.Args[2])
+			}
+			if err := store.SetPassword(id, os.Args[3]); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("password updated")
+		}
+		return
+	case "backup":
+		name, err := bm.Run(context.Background())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("snapshot", name)
+		return
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.BackupTime != "off" {
+		hh, mm, _ := config.ParseHHMM(cfg.BackupTime)
+		go bm.Schedule(ctx, hh, mm)
+	}
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			store.PurgeExpiredSessions()
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+
+	srv := &web.Server{
+		Cfg: cfg, Store: store, Files: fsvc,
+		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
+	}
+	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
+	if err := srv.Serve(ctx); err != nil {
+		log.Fatal(err)
+	}
+	log.Print("bye")
+}
+
+func healthcheck(cfg config.Config) int {
+	addr := cfg.Addr
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get("http://" + addr + "/healthz")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}

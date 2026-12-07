@@ -1,0 +1,6 @@
+/data/
+/backups/
+/rclone/
+/aerovault
+*.exe
+.env

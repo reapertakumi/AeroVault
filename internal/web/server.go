@@ -1,0 +1,263 @@
+// Package web wires the HTTP API, WebDAV and the embedded web UI together.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/reapertakumi/aerovault/internal/auth"
+	"github.com/reapertakumi/aerovault/internal/backup"
+	"github.com/reapertakumi/aerovault/internal/config"
+	"github.com/reapertakumi/aerovault/internal/dav"
+	"github.com/reapertakumi/aerovault/internal/files"
+)
+
+//go:embed static
+var staticFS embed.FS
+
+const cookieName = "av_session"
+
+type Server struct {
+	Cfg     config.Config
+	Store   *auth.Store
+	Files   *files.Service
+	Uploads *files.Uploads
+	Backups *backup.Manager
+	Limiter *auth.Limiter
+}
+
+type ctxKey struct{}
+
+func userFrom(r *http.Request) *auth.User { return r.Context().Value(ctxKey{}).(*auth.User) }
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(staticFS, "static")
+	assets := http.FileServer(http.FS(static))
+
+	// Pages and assets
+	mux.HandleFunc("GET /{$}", s.page(static, "index.html", true))
+	mux.HandleFunc("GET /login", s.page(static, "login.html", false))
+	mux.Handle("GET /assets/", cacheStatic(http.StripPrefix("/assets", assets)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+
+	// Public auth API
+	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("POST /api/setup", s.handleSetup)
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/logout", s.handleLogout)
+
+	// Authenticated API
+	a := func(h http.HandlerFunc) http.Handler { return s.requireUser(h) }
+	mux.Handle("GET /api/me", a(s.handleMe))
+	mux.Handle("POST /api/me/password", a(s.handleChangePassword))
+	mux.Handle("GET /api/files", a(s.handleList))
+	mux.Handle("GET /api/files/content", a(s.handleDownload))
+	mux.Handle("PUT /api/files/content", a(s.handlePut))
+	mux.Handle("GET /api/files/zip", a(s.handleZip))
+	mux.Handle("POST /api/files/mkdir", a(s.handleMkdir))
+	mux.Handle("POST /api/files/move", a(s.handleMove))
+	mux.Handle("POST /api/files/delete", a(s.handleDelete))
+	mux.Handle("POST /api/uploads", a(s.handleUploadCreate))
+	mux.Handle("GET /api/uploads/{id}", a(s.handleUploadStatus))
+	mux.Handle("PUT /api/uploads/{id}", a(s.handleUploadChunk))
+	mux.Handle("POST /api/uploads/{id}/finish", a(s.handleUploadFinish))
+	mux.Handle("DELETE /api/uploads/{id}", a(s.handleUploadCancel))
+
+	// Admin API
+	ad := func(h http.HandlerFunc) http.Handler { return s.requireUser(s.requireAdmin(h)) }
+	mux.Handle("GET /api/admin/users", ad(s.handleUsers))
+	mux.Handle("POST /api/admin/users", ad(s.handleCreateUser))
+	mux.Handle("POST /api/admin/users/{id}", ad(s.handleUpdateUser))
+	mux.Handle("POST /api/admin/users/{id}/password", ad(s.handleResetPassword))
+	mux.Handle("DELETE /api/admin/users/{id}", ad(s.handleDeleteUser))
+	mux.Handle("GET /api/admin/backups", ad(s.handleBackups))
+	mux.Handle("POST /api/admin/backups", ad(s.handleBackupNow))
+	mux.Handle("GET /api/admin/backups/{name}/download", ad(s.handleBackupDownload))
+
+	// WebDAV (all methods)
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Limiter: s.Limiter, ClientIP: s.clientIP})
+	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
+
+	return s.securityHeaders(s.csrf(mux))
+}
+
+// page serves an HTML page; protected pages redirect to /login when logged out.
+func (s *Server) page(static fs.FS, name string, protected bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if protected {
+			if _, err := s.sessionUser(r); err != nil {
+				http.Redirect(w, r, "/login", http.StatusFound)
+				return
+			}
+		}
+		b, err := fs.ReadFile(static, name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(b)
+	}
+}
+
+func cacheStatic(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/dav") {
+			hd := w.Header()
+			hd.Set("X-Content-Type-Options", "nosniff")
+			hd.Set("X-Frame-Options", "DENY")
+			hd.Set("Referrer-Policy", "same-origin")
+			hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// csrf: state-changing /api requests must carry the X-AV header (which a
+// cross-site form cannot set) and, if present, a same-host Origin.
+func (s *Server) csrf(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if r.Header.Get("X-AV") != "1" {
+				jsonErr(w, http.StatusForbidden, "missing X-AV header")
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" {
+				i := strings.Index(o, "://")
+				host := ""
+				if i >= 0 {
+					host = o[i+3:]
+				}
+				fwd := s.Cfg.TrustProxy && host != "" && host == r.Header.Get("X-Forwarded-Host")
+				if host != r.Host && !fwd {
+					jsonErr(w, http.StatusForbidden, "cross-origin request refused")
+					return
+				}
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) sessionUser(r *http.Request) (*auth.User, error) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return nil, err
+	}
+	return s.Store.SessionUser(c.Value)
+}
+
+func (s *Server) requireUser(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.sessionUser(r)
+		if err != nil {
+			jsonErr(w, http.StatusUnauthorized, "not logged in")
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+	})
+}
+
+func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !userFrom(r).IsAdmin {
+			jsonErr(w, http.StatusForbidden, "admin only")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.Cfg.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			ip, _, _ := strings.Cut(xff, ",")
+			return strings.TrimSpace(ip)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) secure(r *http.Request) bool {
+	return s.Cfg.SecureCookie || r.TLS != nil || (s.Cfg.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https")
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func jsonErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
+}
+
+// fileErr maps storage errors to HTTP responses.
+func fileErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, files.ErrBadPath):
+		jsonErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, files.ErrExists):
+		jsonErr(w, http.StatusConflict, "a file or folder with that name already exists")
+	case errors.Is(err, files.ErrQuota):
+		jsonErr(w, http.StatusInsufficientStorage, "storage quota exceeded")
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, files.ErrUploadNotFound):
+		jsonErr(w, http.StatusNotFound, "not found")
+	case errors.Is(err, files.ErrIncomplete), errors.Is(err, files.ErrBadChunk):
+		jsonErr(w, http.StatusBadRequest, err.Error())
+	default:
+		log.Printf("storage error: %v", err)
+		jsonErr(w, http.StatusInternalServerError, "storage error")
+	}
+}
+
+// Serve runs the HTTP server until ctx is cancelled.
+func (s *Server) Serve(ctx context.Context) error {
+	srv := &http.Server{
+		Addr:              s.Cfg.Addr,
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		srv.Shutdown(c)
+	}()
+	log.Printf("AeroVault listening on %s", s.Cfg.Addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

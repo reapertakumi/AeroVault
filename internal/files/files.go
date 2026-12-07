@@ -1,0 +1,286 @@
+// Package files manages each user's file tree on disk.
+// Every user owns DataDir/files/<userID>/, a plain directory tree, so WebDAV,
+// backups and manual migration can all work on ordinary files.
+package files
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	ErrBadPath  = errors.New("invalid path")
+	ErrExists   = errors.New("already exists")
+	ErrQuota    = errors.New("quota exceeded")
+	ErrNotExist = fs.ErrNotExist
+)
+
+type Service struct {
+	dataDir string
+
+	usageMu sync.Mutex
+	usage   map[int64]usageEntry
+}
+
+type usageEntry struct {
+	bytes int64
+	at    time.Time
+}
+
+type Entry struct {
+	Name    string `json:"name"`
+	IsDir   bool   `json:"isDir"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mtime"`
+}
+
+func New(dataDir string) (*Service, error) {
+	s := &Service{dataDir: dataDir, usage: map[int64]usageEntry{}}
+	for _, d := range []string{s.FilesDir(), s.TmpDir()} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			return nil, err
+		}
+	}
+	// Leftover temp files from a crash or restart are useless.
+	if ents, err := os.ReadDir(s.TmpDir()); err == nil {
+		for _, e := range ents {
+			os.RemoveAll(filepath.Join(s.TmpDir(), e.Name()))
+		}
+	}
+	return s, nil
+}
+
+func (s *Service) FilesDir() string { return filepath.Join(s.dataDir, "files") }
+func (s *Service) TmpDir() string   { return filepath.Join(s.dataDir, "tmp") }
+
+// UserRoot returns (and creates) the user's root directory.
+func (s *Service) UserRoot(userID int64) (string, error) {
+	root := filepath.Join(s.FilesDir(), strconv.FormatInt(userID, 10))
+	return root, os.MkdirAll(root, 0o750)
+}
+
+func (s *Service) DeleteUserFiles(userID int64) error {
+	s.InvalidateUsage(userID)
+	return os.RemoveAll(filepath.Join(s.FilesDir(), strconv.FormatInt(userID, 10)))
+}
+
+// CleanRel normalises a user-supplied path to "/a/b" form.
+func CleanRel(rel string) (string, error) {
+	if strings.ContainsRune(rel, 0) || strings.Contains(rel, "\\") {
+		return "", ErrBadPath
+	}
+	c := path.Clean("/" + rel)
+	for _, seg := range strings.Split(c, "/") {
+		if seg == ".." {
+			return "", ErrBadPath
+		}
+	}
+	return c, nil
+}
+
+// Resolve maps a user-relative path to an absolute path inside root,
+// rejecting anything that would escape it.
+func Resolve(root, rel string) (string, error) {
+	c, err := CleanRel(rel)
+	if err != nil {
+		return "", err
+	}
+	abs := filepath.Join(root, filepath.FromSlash(c))
+	r := filepath.Clean(root)
+	if abs != r && !strings.HasPrefix(abs, r+string(filepath.Separator)) {
+		return "", ErrBadPath
+	}
+	return abs, nil
+}
+
+// ValidName rejects names that are empty or contain separators.
+func ValidName(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= 255 &&
+		!strings.ContainsAny(name, "/\\\x00")
+}
+
+func (s *Service) List(root, rel string) ([]Entry, error) {
+	abs, err := Resolve(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	des, err := os.ReadDir(abs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(des))
+	for _, d := range des {
+		fi, err := d.Info()
+		if err != nil {
+			continue
+		}
+		e := Entry{Name: d.Name(), IsDir: d.IsDir(), ModTime: fi.ModTime().Unix()}
+		if !e.IsDir {
+			e.Size = fi.Size()
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func (s *Service) Mkdir(root, rel string) error {
+	abs, err := Resolve(root, rel)
+	if err != nil {
+		return err
+	}
+	if abs == filepath.Clean(root) {
+		return ErrBadPath
+	}
+	if _, err := os.Stat(abs); err == nil {
+		return ErrExists
+	}
+	return os.MkdirAll(abs, 0o750)
+}
+
+func (s *Service) Move(root, from, to string) error {
+	a, err := Resolve(root, from)
+	if err != nil {
+		return err
+	}
+	b, err := Resolve(root, to)
+	if err != nil {
+		return err
+	}
+	r := filepath.Clean(root)
+	if a == r || b == r {
+		return ErrBadPath
+	}
+	if strings.HasPrefix(b, a+string(filepath.Separator)) {
+		return fmt.Errorf("%w: cannot move a folder into itself", ErrBadPath)
+	}
+	if _, err := os.Stat(a); err != nil {
+		return err
+	}
+	if _, err := os.Stat(b); err == nil {
+		return ErrExists
+	}
+	if err := os.MkdirAll(filepath.Dir(b), 0o750); err != nil {
+		return err
+	}
+	return os.Rename(a, b)
+}
+
+func (s *Service) Delete(userID int64, root, rel string) error {
+	abs, err := Resolve(root, rel)
+	if err != nil {
+		return err
+	}
+	if abs == filepath.Clean(root) {
+		return ErrBadPath
+	}
+	if _, err := os.Lstat(abs); err != nil {
+		return err
+	}
+	s.InvalidateUsage(userID)
+	return os.RemoveAll(abs)
+}
+
+// Usage returns bytes used by a user, cached for a minute.
+func (s *Service) Usage(userID int64) (int64, error) {
+	s.usageMu.Lock()
+	e, ok := s.usage[userID]
+	s.usageMu.Unlock()
+	if ok && time.Since(e.at) < time.Minute {
+		return e.bytes, nil
+	}
+	root, err := s.UserRoot(userID)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if fi, err := d.Info(); err == nil {
+				total += fi.Size()
+			}
+		}
+		return nil
+	})
+	s.usageMu.Lock()
+	s.usage[userID] = usageEntry{bytes: total, at: time.Now()}
+	s.usageMu.Unlock()
+	return total, nil
+}
+
+func (s *Service) AddUsage(userID, delta int64) {
+	s.usageMu.Lock()
+	if e, ok := s.usage[userID]; ok {
+		e.bytes += delta
+		s.usage[userID] = e
+	}
+	s.usageMu.Unlock()
+}
+
+func (s *Service) InvalidateUsage(userID int64) {
+	s.usageMu.Lock()
+	delete(s.usage, userID)
+	s.usageMu.Unlock()
+}
+
+// CheckQuota returns ErrQuota if adding n bytes would exceed quota (0 = unlimited).
+func (s *Service) CheckQuota(userID, quota, n int64) error {
+	if quota <= 0 {
+		return nil
+	}
+	used, err := s.Usage(userID)
+	if err != nil {
+		return err
+	}
+	if used+n > quota {
+		return ErrQuota
+	}
+	return nil
+}
+
+// WriteStream streams r into rel atomically (temp file + rename). No buffering in RAM.
+func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int64, error) {
+	abs, err := Resolve(root, rel)
+	if err != nil || abs == filepath.Clean(root) {
+		return 0, ErrBadPath
+	}
+	if fi, err := os.Stat(abs); err == nil && fi.IsDir() {
+		return 0, ErrExists
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp(s.TmpDir(), "put-*")
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(tmp, r)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return n, err
+	}
+	if err := os.Rename(tmp.Name(), abs); err != nil {
+		os.Remove(tmp.Name())
+		return n, err
+	}
+	s.InvalidateUsage(userID)
+	return n, nil
+}

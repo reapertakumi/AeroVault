@@ -1,0 +1,55 @@
+services:
+  aerovault:
+    image: ghcr.io/reapertakumi/aerovault:latest
+    build: .                      # `docker compose build` builds locally instead of pulling
+    container_name: aerovault
+    restart: unless-stopped
+    user: "1000:1000"             # must own ./data and ./backups (default Pi user is 1000)
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data              # database + your files
+      - ./backups:/backups        # snapshots (point this at a USB drive if you like)
+    environment:
+      TZ: Europe/Rome             # used for the backup schedule
+      AV_BACKUP_TIME: "03:00"     # daily snapshot time, or "off"
+      AV_BACKUP_KEEP: "7"         # snapshots to keep
+      AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
+      AV_TRUST_PROXY: "false"     # set "true" behind a reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
+      GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit
+    mem_limit: 256m
+    cpus: 2.0
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+  # Optional: push backups off the Pi with rclone (S3, B2, Google Drive, ...).
+  # 1. put an rclone.conf with a remote named "remote" in ./rclone/
+  # 2. docker compose --profile remote up -d
+  rclone:
+    image: rclone/rclone:latest
+    profiles: ["remote"]
+    restart: unless-stopped
+    user: "1000:1000"
+    volumes:
+      - ./backups:/backups:ro
+      - ./rclone:/config/rclone
+    environment:
+      RCLONE_DEST: "remote:aerovault-backups"
+      SYNC_EVERY: "21600"         # seconds between syncs (6 h)
+    entrypoint: ["/bin/sh", "-c"]
+    # Mirrors the newest snapshot to <dest>/current. Files changed or deleted since
+    # the last sync are moved to <dest>/history/<snapshot> instead of being lost.
+    # (Syncing every snapshot would re-upload hard-linked files once per snapshot.)
+    command:
+      - |
+        while true; do
+          latest=$$(ls -1 /backups | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_' | sort | tail -n 1)
+          if [ -n "$$latest" ]; then
+            rclone sync "/backups/$$latest" "$$RCLONE_DEST/current" \
+              --backup-dir "$$RCLONE_DEST/history/$$latest" \
+              --transfers 2 --checkers 4 --log-level INFO || echo "rclone sync failed"
+          fi
+          sleep "$$SYNC_EVERY"
+        done
+    mem_limit: 128m

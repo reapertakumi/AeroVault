@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroVault — Sign in</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="center">
+  <form class="card" id="form" autocomplete="on">
+    <h1 class="logo">Aero<span>Vault</span></h1>
+    <p class="muted" id="subtitle">Sign in to your cloud</p>
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <div id="confirm-wrap" class="hidden">
+      <label for="confirm">Confirm password</label>
+      <input id="confirm" type="password" autocomplete="new-password">
+    </div>
+    <button class="primary" id="submit" type="submit">Sign in</button>
+    <p class="error" id="error"></p>
+  </form>
+</div>
+<script src="/assets/login.js"></script>
+</body>
+</html>

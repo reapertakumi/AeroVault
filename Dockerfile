@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# Cross-compiles on the build machine's native arch (no QEMU), outputs a tiny static image.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+ARG TARGETOS=linux
+ARG TARGETARCH=arm64
+ARG VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/aerovault ./cmd/aerovault \
+ && mkdir -p /out/data /out/backups
+
+FROM scratch
+COPY --from=build /out/aerovault /aerovault
+COPY --from=build --chown=1000:1000 /out/data /data
+COPY --from=build --chown=1000:1000 /out/backups /backups
+USER 1000:1000
+ENV AV_DATA_DIR=/data AV_BACKUP_DIR=/backups AV_ADDR=:8080
+EXPOSE 8080
+VOLUME ["/data", "/backups"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/aerovault", "healthcheck"]
+ENTRYPOINT ["/aerovault"]
+CMD ["serve"]
