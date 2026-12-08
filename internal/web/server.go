@@ -45,6 +45,7 @@ type Server struct {
 	Health   *health.Monitor
 	Updates  *update.Checker
 	Version  string
+	Release  string // like 1.0.0
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }

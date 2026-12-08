@@ -33,12 +33,16 @@ import (
 	"github.com/reapertakumi/aerovault/internal/web"
 )
 
-var version = "dev" // set at build time with -ldflags "-X main.version=..."
+var version = "dev" // set at build time with -ldflags "-X main.version=..." (<branch or tag>-<commit>)
+
+// release is the version people see, like 1.0.0 (or 1.0.0-3-gabc1234 for a
+// build 3 commits after it); set with -ldflags "-X main.release=...".
+var release = "dev"
 
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(version)
+		fmt.Println(release, version)
 		return
 	}
 	cfg, err := config.Load()
@@ -156,7 +160,7 @@ func main() {
 		}
 	}()
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version,
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release,
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),
@@ -183,7 +187,7 @@ func main() {
 	// thumbnails ahead of time: new uploads at once, older photos without
 	// one in a single pass a few minutes after start
 	go tsvc.RunWarmer(ctx, roots, 3*time.Minute)
-	log.Printf("AeroVault %s (data=%s, backups=%s, backup time=%s)", version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
+	log.Printf("AeroVault %s, %s (data=%s, backups=%s, backup time=%s)", release, version, cfg.DataDir, cfg.BackupDir, cfg.BackupTime)
 	if err := srv.Serve(ctx); err != nil {
 		log.Fatal(err)
 	}

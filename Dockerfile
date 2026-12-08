@@ -4,13 +4,14 @@ FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH=arm64
 ARG VERSION=dev
+ARG RELEASE=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/aerovault ./cmd/aerovault \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.release=${RELEASE}" -o /out/aerovault ./cmd/aerovault \
  && mkdir -p /out/data /out/backups
 
 FROM scratch

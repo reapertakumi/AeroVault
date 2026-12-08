@@ -6,3 +6,4 @@ rclone
 *.md
 docker-compose.yml
 tailscale
+android

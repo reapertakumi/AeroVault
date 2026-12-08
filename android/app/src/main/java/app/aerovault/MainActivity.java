@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
         if (b != null) web.restoreState(b);
         if (web.getUrl() == null) load();
         BackupScheduler.apply(this);
+        OfflineWorker.schedule(this);
+        Updates.check(this, false);
     }
 
     @Override
@@ -88,8 +90,12 @@ public class MainActivity extends Activity {
         Button change = new Button(this);
         change.setText("Change server");
         change.setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
+        Button kept = new Button(this);
+        kept.setText("Files on this phone");
+        kept.setOnClickListener(v -> startActivity(new Intent(this, OfflineActivity.class)));
         offline.addView(offlineText);
         offline.addView(retry);
+        offline.addView(kept);
         offline.addView(change);
         offline.setVisibility(View.GONE);
         root.addView(offline, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -239,6 +245,35 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String version() {
             return BuildConfig.VERSION_NAME;
+        }
+
+        /** Keeps a copy of a file on the phone (path on AeroVault). */
+        @JavascriptInterface
+        public void keepOffline(String path, String name) {
+            if (path == null || !path.startsWith("/")) return;
+            Offline.keep(getApplicationContext(), path, name == null || name.isEmpty() ? Offline.base(path) : name);
+        }
+
+        @JavascriptInterface
+        public boolean isOffline(String path) {
+            return path != null && Offline.has(getApplicationContext(), path);
+        }
+
+        @JavascriptInterface
+        public void removeOffline(String path) {
+            if (path == null) return;
+            Offline.remove(getApplicationContext(), path);
+            OfflineWorker.schedule(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void openOffline() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, OfflineActivity.class)));
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            runOnUiThread(() -> Updates.check(MainActivity.this, true));
         }
     }
 

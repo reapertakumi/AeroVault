@@ -147,7 +147,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	used, _ := s.Files.Usage(u.ID)
 	prefs, _ := s.Store.Prefs(u.ID)
-	out := map[string]any{"user": u, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
+	out := map[string]any{"user": u, "release": s.Release, "usedBytes": used, "trashBytes": s.Trash.Bytes(u.ID), "prefs": json.RawMessage(prefs)}
 	// renew the cookie: the session lives 30 days after its last use, and
 	// the cookie should too (the phone app stays signed in for its backup)
 	if tok := s.sessionToken(r); tok != "" {

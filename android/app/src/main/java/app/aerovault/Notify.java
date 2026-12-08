@@ -15,13 +15,16 @@ final class Notify {
     static final int PROGRESS_ID = 1;
     static final int ALERT_ID = 2;
     static final int DOWNLOAD_ID = 3;
+    static final int SHARE_ID = 4;
+    static final int SHARE_DONE_ID = 5;
+    static final int OFFLINE_ID = 6;
 
     static void channels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel p = new NotificationChannel(BACKUP, "Photo backup progress", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel p = new NotificationChannel(BACKUP, "Uploads and downloads", NotificationManager.IMPORTANCE_LOW);
         p.setShowBadge(false);
         nm.createNotificationChannel(p);
-        nm.createNotificationChannel(new NotificationChannel(ALERTS, "Backup needs you", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(ALERTS, "Needs you", NotificationManager.IMPORTANCE_DEFAULT));
     }
 
     private static PendingIntent open(Context c, Class<?> cls) {
@@ -30,14 +33,18 @@ final class Notify {
     }
 
     static Notification progress(Context c, String text, int done, int total) {
+        return progress(c, "Backing up to AeroVault", text, done, total, BackupActivity.class);
+    }
+
+    static Notification progress(Context c, String title, String text, int done, int total, Class<?> tap) {
         channels(c);
         Notification.Builder b = new Notification.Builder(c, BACKUP)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("Backing up to AeroVault")
+                .setContentTitle(title)
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setContentIntent(open(c, BackupActivity.class));
+                .setContentIntent(open(c, tap));
         if (total > 0) b.setProgress(total, done, false);
         return b.build();
     }

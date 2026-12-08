@@ -50,6 +50,42 @@
             android:label="Photo backup"
             android:theme="@style/AppTheme.Screen" />
 
+        <!-- Share → AeroVault from any app -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="AeroVault"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".OfflineActivity"
+            android:exported="false"
+            android:label="On this phone"
+            android:theme="@style/AppTheme.Screen" />
+
+        <!-- lets other apps open the files kept on this phone -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- WorkManager runs long backups as a foreground service of this type -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

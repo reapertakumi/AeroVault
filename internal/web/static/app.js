@@ -447,11 +447,22 @@
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
       !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
+      !f.isDir && phoneMenu(f, p),
       f.isDir && { icon: 'palette', label: 'Color & icon…', run: () => editStyle(f, p) },
       { icon: 'check', label: selected.has(p) ? 'Deselect' : 'Select', run: () => toggleSel(p) },
       '-',
       { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([p]) },
     ];
+  }
+
+  // "Keep on this phone" in the Android app (1.0 and newer)
+  function phoneMenu(f, p) {
+    const app = window.AeroVaultApp;
+    if (!app || !app.keepOffline) return null;
+    if (app.isOffline(p)) {
+      return { icon: 'smartphone', label: 'Remove from this phone', run: () => { app.removeOffline(p); toast('Removed from this phone'); } };
+    }
+    return { icon: 'smartphone', label: 'Keep on this phone', run: () => { app.keepOffline(p, f.name); toast('Saving on this phone. Find it under On this phone, even without a connection.'); } };
   }
 
   function open(f, p) {
@@ -1272,9 +1283,19 @@
     closeSidebar();
     renderSettings();
     renderSecurity();
+    renderAbout();
     if (!$('settings').open) $('settings').showModal();
     loadSecurity();
     try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
+  }
+
+  function renderAbout() {
+    const app = window.AeroVaultApp;
+    const parts = ['AeroVault ' + ((meInfo && meInfo.release) || 'dev')];
+    if (app && app.version) parts.push('Android app ' + app.version());
+    const p = $('set-about');
+    p.replaceChildren(parts.join(' · ') + ' · ', el('a', { class: 'link', href: 'https://github.com/reapertakumi/AeroVault/blob/main/CHANGELOG.md', target: '_blank', rel: 'noopener' }, 'What\'s new'));
+    if (app && app.checkUpdate) p.append(' · ', el('a', { class: 'link', href: '#', onclick: (e) => { e.preventDefault(); app.checkUpdate(); } }, 'Check for app update'));
   }
 
   // ---------- versions & trash retention (Syncthing-style) ----------
@@ -2588,19 +2609,20 @@
     box.replaceChildren();
     if (u && u.behind > 0 && view === 'home') box.append(updateBox(u, true));
   }
+  const ver = (u) => (meInfo && meInfo.release && meInfo.release !== 'dev' ? `${meInfo.release} (${u.current})` : u.current || 'unknown');
   function renderUpdateCard(u) {
     const body = $('upd-body');
     if (!u) return body.replaceChildren(el('p', { class: 'muted small' }, 'Could not load the update status.'));
     const when = u.checkedAt ? 'Last checked ' + fmtDate(u.checkedAt) + '.' : 'Not checked yet.';
     if (!u.enabled) {
-      body.replaceChildren(el('p', { class: 'muted small' }, `Version ${u.current || 'unknown'}. ` +
+      body.replaceChildren(el('p', { class: 'muted small' }, `Version ${ver(u)}. ` +
         (u.error || 'Update checks are off (AV_UPDATE_CHECK=false).')));
     } else if (u.behind > 0) {
       body.replaceChildren(updateBox(u, false), el('p', { class: 'muted small' }, when));
     } else {
       body.replaceChildren(el('div', { class: 'upd-ok' }, icon('circle-check'),
-        el('div', {}, el('b', {}, u.checkedAt && !u.error ? 'You are up to date' : 'Version ' + u.current),
-          el('div', { class: 'muted small' }, `Version ${u.current}. ${when}` + (u.error ? ' ' + u.error : '') + ' AeroVault asks GitHub twice a day.'))));
+        el('div', {}, el('b', {}, u.checkedAt && !u.error ? 'You are up to date' : 'Version ' + ver(u)),
+          el('div', { class: 'muted small' }, `Version ${ver(u)}. ${when}` + (u.error ? ' ' + u.error : '') + ' AeroVault asks GitHub twice a day.'))));
     }
     $('upd-check').disabled = !u.enabled;
   }
@@ -2762,9 +2784,14 @@
   // ---------- phone app ----------
   // Inside the Android app, window.AeroVaultApp opens the native screens; in
   // Android browsers, offer the app.
-  if (window.AeroVaultApp) {
+  const app = window.AeroVaultApp;
+  if (app) {
     $('nav-backup').classList.remove('hidden');
-    $('nav-backup').onclick = (e) => { e.preventDefault(); closeSidebar(); window.AeroVaultApp.openBackup(); };
+    $('nav-backup').onclick = (e) => { e.preventDefault(); closeSidebar(); app.openBackup(); };
+    if (app.openOffline) {
+      $('nav-offline').classList.remove('hidden');
+      $('nav-offline').onclick = (e) => { e.preventDefault(); closeSidebar(); app.openOffline(); };
+    }
   } else if (/Android/.test(navigator.userAgent)) {
     $('nav-app').classList.remove('hidden');
   }

@@ -117,6 +117,8 @@ Lost your phone *and* the recovery codes? An admin can turn it off for you: Admi
 
 ## Updates
 
+AeroVault has version numbers (1.0.0, 1.1.0, …); what changed in each is in [CHANGELOG.md](CHANGELOG.md) and on the [Releases](https://github.com/reapertakumi/AeroVault/releases) page. Your version is at the bottom of *Settings*. `:latest` follows `main`; to stay on a version, use `image: ghcr.io/reapertakumi/aerovault:1.0.0` in `docker-compose.yml`.
+
 Admins see a notice on the Home screen and in Admin → *Updates* when a newer AeroVault is out, with what changed. To update, on the Pi in the AeroVault folder:
 
 ```sh
@@ -130,9 +132,12 @@ Download **[AeroVault.apk](https://github.com/reapertakumi/AeroVault/releases/do
 - Type the address you use in the browser (for example `http://192.168.1.10:8080`). For the Pi's own HTTPS certificate the app shows its fingerprint and asks once whether to trust it; after that it only accepts that certificate.
 - It is the same AeroVault as in the browser, plus **Phone backup** in the menu: your camera photos and videos are uploaded automatically to `Camera/<year>/<month>`, with their original date and location. Choose all photos already on the phone or only new ones, include videos or not, and whether to upload only on Wi-Fi or while charging.
 - New photos go up shortly after you take them. When the phone cannot reach AeroVault (away from home, Pi off) they wait, and go up by themselves once it can. Photos already uploaded are recognised, so reinstalling the app does not upload everything twice.
+- **Share → AeroVault**: in any app (Gallery, Files, WhatsApp, a browser) choose *Share → AeroVault*, pick the folder (`/From phone` at first) and the files go up, now or as soon as AeroVault can be reached. Shared text is saved as a `.txt` file.
+- **Keep on this phone**: in a file's menu, *Keep on this phone* downloads it so it opens without a connection (menu → *On this phone*, or the button on the "can't reach" screen). Kept files are updated when they change on AeroVault.
+- **Updates**: the app checks once a day and tells you when a new version is out; *Settings* shows the app's version and *Check for app update*.
 - The app shows up under *Settings → Devices*; signing it out there stops its backup until you sign in again.
 
-The APK is built by GitHub Actions from `android/` on every change to it.
+Numbered versions are on the [Releases](https://github.com/reapertakumi/AeroVault/releases) page with their changes. The link above is always the newest build from `main`. Every version is signed with the same key, so updates install over the old app. (If you installed a test build from before 1.0, uninstall it once first: it was signed with a different key.)
 
 ## WebDAV
 
