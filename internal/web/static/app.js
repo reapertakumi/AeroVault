@@ -168,6 +168,10 @@
     $('modal-ok').textContent = ok;
     $('modal-ok').className = 'btn ' + (danger ? 'danger' : 'primary');
     d.returnValue = '';
+    // Enter in a field means OK (the form's first button is Cancel)
+    for (const inp of $('modal-fields').querySelectorAll('input')) {
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); d.close('ok'); } });
+    }
     d.showModal();
     const first = $('modal-fields').querySelector('input');
     if (first) {
@@ -185,8 +189,10 @@
   }
 
   // ---------- context menu ----------
-  function openMenu(x, y, items) {
+  let menuAnchor = null; // the button that opened the menu: clicking it again closes it
+  function openMenu(x, y, items, anchor) {
     const m = $('menu');
+    menuAnchor = anchor || null;
     m.replaceChildren(...items.filter(Boolean).map((it) => it === '-' ? el('hr') :
       el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
     m.classList.remove('hidden');
@@ -194,8 +200,21 @@
     m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
   }
-  const closeMenu = () => $('menu').classList.add('hidden');
-  document.addEventListener('pointerdown', (e) => { if (!$('menu').contains(e.target)) closeMenu(); });
+  const menuOpen = () => !$('menu').classList.contains('hidden');
+  const closeMenu = () => { $('menu').classList.add('hidden'); menuAnchor = null; };
+  function menuFrom(btn, items) {
+    if (menuOpen() && menuAnchor === btn) return closeMenu();
+    const r = btn.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, items, btn);
+  }
+  // any click or tap outside the menu closes it (capture: nothing can swallow it)
+  document.addEventListener('pointerdown', (e) => {
+    if ($('menu').contains(e.target) || (menuAnchor && menuAnchor.contains(e.target))) return;
+    closeMenu();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) closeMenu(); }, true);
+  $('menu').addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('blur', closeMenu);
   addEventListener('scroll', closeMenu, true);
   addEventListener('resize', closeMenu);
 
@@ -449,6 +468,7 @@
       !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
       !f.isDir && phoneMenu(f, p),
       f.isDir && { icon: 'palette', label: 'Color & icon…', run: () => editStyle(f, p) },
+      f.isDir && { icon: 'shield-check', label: 'Check against my computer…', run: () => openCheck(p) },
       { icon: 'check', label: selected.has(p) ? 'Deselect' : 'Select', run: () => toggleSel(p) },
       '-',
       { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([p]) },
@@ -528,14 +548,31 @@
     try { await api('POST', '/api/files/mkdir', { path: join(cwd, v.name.trim()) }); loadFiles(); }
     catch (e) { toast(e.message, true); }
   }
-  $('btn-mkdir').onclick = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [
-      { icon: 'folder-plus', label: 'Folder', run: newFolder },
-      { icon: 'file-text', label: 'Markdown note', run: () => newTextFile('md') },
-      { icon: 'file-plus', label: 'Text file', run: () => newTextFile('txt') },
+  $('btn-mkdir').onclick = (e) => menuFrom(e.currentTarget, [
+    { icon: 'folder-plus', label: 'Folder', run: newFolder },
+    { icon: 'file-text', label: 'Markdown note', run: () => newTextFile('md') },
+    { icon: 'file-plus', label: 'Text file', run: () => newTextFile('txt') },
+  ]);
+
+  // right-click on an empty spot of a folder, like a desktop
+  $('view-files').addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented || e.target.closest('input, textarea, select, a, button')) return;
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, [
+      { icon: 'folder-plus', label: 'New folder', run: newFolder },
+      { icon: 'file-text', label: 'New Markdown note', run: () => newTextFile('md') },
+      { icon: 'file-plus', label: 'New text file', run: () => newTextFile('txt') },
+      '-',
+      { icon: 'files', label: 'Upload files', run: pickFiles },
+      canPickFolder && { icon: 'folder-input', label: 'Upload folder', run: pickFolder },
+      '-',
+      { icon: 'refresh-cw', label: 'Refresh', run: () => { loadFiles(); loadMe().catch(() => {}); } },
+      shown.length && { icon: 'check', label: 'Select all', run: () => { shown.forEach((f) => selected.add(join(cwd, f.name))); refreshSel(); } },
+      { icon: mode === 'grid' ? 'list' : 'layout-grid', label: mode === 'grid' ? 'Show as list' : 'Show as grid', run: () => $(mode === 'grid' ? 'view-list' : 'view-grid').click() },
+      '-',
+      { icon: 'shield-check', label: 'Check against my computer…', run: () => openCheck(cwd) },
     ]);
-  };
+  });
 
   async function renameItem(p, isDir) {
     const v = await modal({ title: 'Rename ' + (isDir ? 'folder' : 'file'), fields: [{ id: 'to', label: 'New name', value: base(p) }], ok: 'Rename' });
@@ -1681,25 +1718,85 @@
   // ---------- uploads ----------
   const canPickFolder = 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
   $('btn-upload').onclick = (e) => {
-    if (!canPickFolder) return $('file-input').click();
-    const r = e.currentTarget.getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [
-      { icon: 'files', label: 'Files', run: () => $('file-input').click() },
-      { icon: 'folder-input', label: 'Folder', run: () => $('folder-input').click() },
+    if (!canPickFolder) return pickFiles();
+    menuFrom(e.currentTarget, [
+      { icon: 'files', label: 'Files', run: pickFiles },
+      { icon: 'folder-input', label: 'Folder', run: pickFolder },
     ]);
   };
-  $('file-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.name })), newBatch()); e.target.value = ''; };
-  $('folder-input').onchange = (e) => { enqueue([...e.target.files].map((f) => ({ file: f, rel: f.webkitRelativePath || f.name })), newBatch()); e.target.value = ''; };
+
+  // While the file window is open or a folder is being read the Upload
+  // button spins (and can't start a second upload of the same thing).
+  let picking = 0;
+  function setPicking(on) {
+    picking = Math.max(0, picking + (on ? 1 : -1));
+    drawUploadBtn();
+  }
+  function drawUploadBtn() {
+    const b = $('btn-upload');
+    const busy = picking > 0 || scans.size > 0;
+    b.classList.toggle('loading', busy);
+    b.disabled = busy;
+  }
+  const pickFiles = () => pickWithInput($('file-input'), false);
+  // Folders: browsers that can open a folder directly (Chrome, Edge) list it
+  // while it uploads; with the classic folder picker the browser reads the
+  // whole folder first, so the panel says it is reading meanwhile.
+  async function pickFolder() {
+    if (typeof window.showDirectoryPicker !== 'function') return pickWithInput($('folder-input'), true);
+    const batch = newBatch();
+    let dir;
+    setPicking(true);
+    try {
+      dir = await window.showDirectoryPicker({ id: 'av-upload', mode: 'read' });
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      return pickWithInput($('folder-input'), true, batch); // not allowed here: the classic picker
+    } finally { setPicking(false); }
+    scanInto(batch, (emit) => walkHandle(dir, dir.name + '/', emit, batch));
+  }
+  function pickWithInput(input, folder, batch = newBatch()) {
+    let over = false, reading = false;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      removeEventListener('focus', back);
+      clearTimeout(giveUp);
+      if (reading) { scans.delete(batch); batch.scanning = false; }
+      setPicking(false);
+      updateTotal();
+    };
+    // the window closed: if no files came yet, the browser is still reading them
+    const back = () => setTimeout(() => {
+      if (over) return;
+      if (folder) { reading = true; batch.scanning = true; scans.add(batch); showPanel(); }
+      else giveUp = setTimeout(finish, 1500);
+    }, 300);
+    let giveUp = setTimeout(finish, 10 * 60 * 1000);
+    input.onchange = () => {
+      const list = [...input.files].map((f) => ({ file: f, rel: (folder && f.webkitRelativePath) || f.name }));
+      input.value = '';
+      finish();
+      if (!batch.cancelled) enqueue(list, batch);
+    };
+    input.oncancel = finish;
+    setPicking(true);
+    addEventListener('focus', back, { once: true });
+    input.click();
+  }
   $('btn-uploads-close').onclick = async () => {
     if (running()) {
       const v = await modal({ title: 'Stop uploading?', text: 'Files not uploaded yet are cancelled. Files already uploaded stay.', ok: 'Stop uploads', danger: true });
       if (!v) return;
       cancelAll();
     }
+    if (verifying) verifying.ctrl.abort();
+    verifyQueue.length = 0;
+    $('up-verify').replaceChildren();
     $('uploads').classList.add('hidden'); $('up-list').replaceChildren();
     totalBytes = sentBytes = doneCount = allCount = failedCount = cancelledCount = 0;
   };
-  $('btn-uploads-cancel').onclick = cancelAll;
+  $('btn-uploads-cancel').onclick = () => { if (running()) cancelAll(); else if (verifying) verifying.ctrl.abort(); };
   $('btn-uploads-toggle').onclick = () => $('uploads').classList.toggle('collapsed');
   addEventListener('beforeunload', (e) => { if (running()) e.preventDefault(); });
 
@@ -1724,16 +1821,20 @@
     const batch = newBatch();
     if (view !== 'files') location.hash = '#/files/';
     if (!items.length) return enqueue(loose, batch);
-    // Big folders take a while to list: show the panel at once and start
-    // uploading the first files while the rest are still being found.
+    scanInto(batch, (emit) => Promise.all(items.map((it) => walkEntry(it, '', emit, batch))));
+  });
+
+  // scanInto lists a folder for a batch. Big folders take a while: the panel
+  // shows at once and the first files upload while the rest are being found.
+  async function scanInto(batch, walk) {
     batch.scanning = true;
     scans.add(batch);
     showPanel();
     const found = [];
-    const flush = () => { if (found.length) enqueue(found.splice(0), batch); };
-    const timer = setInterval(flush, 250);
+    const flush = () => { if (found.length && !batch.cancelled) enqueue(found.splice(0), batch); };
+    const timer = setInterval(flush, 200);
     try {
-      await Promise.all(items.map((it) => walkEntry(it, '', (f) => { found.push(f); if (found.length >= 100) flush(); }, batch)));
+      await walk((f) => { found.push(f); if (found.length >= 100) flush(); });
     } catch (err) {
       toast('Some files could not be read: ' + err.message, true);
     } finally {
@@ -1742,19 +1843,33 @@
       batch.scanning = false;
       scans.delete(batch);
       updateTotal();
+      if (!running()) startVerify();
     }
-  });
+  }
+  // walkHandle lists a folder opened with showDirectoryPicker.
+  async function walkHandle(dir, prefix, emit, batch) {
+    const work = [];
+    for await (const h of dir.values()) {
+      if (batch.cancelled) break;
+      if (h.kind === 'file') {
+        if (JUNK.test(h.name)) continue;
+        work.push(limited(() => h.getFile()).then((file) => { if (!batch.cancelled) emit({ file, rel: prefix + h.name }); }, () => {}));
+      } else work.push(walkHandle(h, prefix + h.name + '/', emit, batch));
+    }
+    await Promise.all(work);
+  }
 
   // walkEntry lists a dropped folder, reading many files at once.
   const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
   let readers = 0;
   const readerWait = [];
-  async function readFile(entry) {
-    while (readers >= 32) await new Promise((r) => readerWait.push(r));
+  async function limited(fn) { // at most 64 files opened at once
+    while (readers >= 64) await new Promise((r) => readerWait.push(r));
     readers++;
-    try { return await new Promise((res, rej) => entry.file(res, rej)); }
+    try { return await fn(); }
     finally { readers--; const w = readerWait.shift(); if (w) w(); }
   }
+  const readFile = (entry) => limited(() => new Promise((res, rej) => entry.file(res, rej)));
   async function walkEntry(entry, prefix, emit, batch) {
     if (batch.cancelled) return;
     if (entry.isFile) {
@@ -1839,6 +1954,7 @@
   function settle(job, res) {
     job.state = res;
     inFlight.delete(job.path);
+    if (res === 'done' || res === 'skipped') verifyQueue.push(job);
     if (res === 'cancelled') { allCount--; cancelledCount++; totalBytes -= job.file.size; }
     else doneCount++;
     if (res === 'failed') failedCount++;
@@ -1863,8 +1979,12 @@
     const finding = scans.size > 0;
     $('up-total').style.width = (totalBytes ? (sentBytes / totalBytes) * 100 : 0).toFixed(1) + '%';
     $('up-total').parentElement.classList.toggle('busy', finding && !sentBytes);
-    $('up-title').textContent = finding ? `Finding files… ${allCount} so far`
-      : busy ? `Uploading ${doneCount} of ${allCount}` : `${doneCount} of ${allCount} uploaded`;
+    drawUploadBtn();
+    $('uploads').classList.toggle('finding', finding || (!!verifying && !busy));
+    $('up-title').textContent = finding ? (allCount ? `Finding files… ${allCount} so far` : 'Reading the folder…')
+      : busy ? `Uploading ${doneCount} of ${allCount}`
+      : verifying ? `Checking uploads… ${verifying.allBytes ? Math.floor((verifying.bytes / verifying.allBytes) * 100) : 0}%`
+      : `${doneCount} of ${allCount} uploaded`;
     let sub = '';
     if (busy) {
       const secs = (performance.now() - runStart) / 1000;
@@ -1872,6 +1992,9 @@
       sub = `${fmtSize(sentBytes)} of ${fmtSize(totalBytes)}` + (secs > 2 && rate > 0 ? ` · ${fmtSize(rate)}/s` : '');
       const left = rate > 0 && !finding ? (totalBytes - sentBytes) / rate : 0;
       if (secs > 4 && left > 5) sub += left > 90 ? ` · about ${Math.round(left / 60)} min left` : ` · ${Math.ceil(left)} s left`;
+    } else if (verifying) {
+      runStart = 0;
+      sub = `Comparing ${verifying.total} file${verifying.total > 1 ? 's' : ''} with the ones on this computer`;
     } else {
       runStart = 0;
       sub = allCount ? fmtSize(totalBytes) : '';
@@ -1880,7 +2003,8 @@
     if (failedCount) sub += ` · ${failedCount} failed`;
     if (cancelledCount && !busy) sub += ` · ${cancelledCount} cancelled`;
     $('up-sub').textContent = sub;
-    $('btn-uploads-cancel').classList.toggle('hidden', !busy);
+    $('btn-uploads-cancel').classList.toggle('hidden', !busy && !verifying);
+    $('btn-uploads-cancel').textContent = busy ? 'Cancel all' : 'Stop checking';
     const hidden = queue.length - Math.min(queue.length, ROWS_WAITING);
     $('up-more').textContent = hidden ? `+ ${hidden} more waiting` : '';
     $('up-more').classList.toggle('hidden', !hidden);
@@ -1909,9 +2033,255 @@
         updateTotal();
         pump();
         refreshSoon();
+        if (!running()) startVerify();
       });
     }
     fillRows();
+  }
+
+  // ---------- checking uploads ----------
+  // Once everything is uploaded each file is compared with the original:
+  // there, same size and the same content hash (see hash.js), so a file
+  // that went missing, got cut short or was changed on the way is found.
+  const verifyQueue = []; // finished jobs not checked yet
+  let verifying = null;
+  async function startVerify() {
+    if (verifying || running() || !verifyQueue.length || !window.avHash) return;
+    const jobs = verifyQueue.splice(0);
+    const v = verifying = { ctrl: new AbortController(), total: jobs.length, bytes: 0, allBytes: jobs.reduce((a, j) => a + j.file.size, 0) };
+    const signal = v.ctrl.signal;
+    $('up-verify').replaceChildren();
+    updateTotal();
+    const problems = [];
+    let error = '';
+    try {
+      const remote = await remoteHashes(jobs.map((j) => j.path), jobs.map((j) => j.file.size), signal);
+      let next = 0;
+      const worker = async () => {
+        while (next < jobs.length && !signal.aborted) {
+          const j = jobs[next++];
+          const r = remote.get(j.path);
+          let why = '';
+          if (!r || r.missing) why = 'missing on AeroVault';
+          else if (r.error) why = 'could not be read on AeroVault: ' + r.error;
+          else if (r.size !== j.file.size) why = `wrong size on AeroVault (${fmtSize(r.size)} instead of ${fmtSize(j.file.size)})`;
+          if (why) { v.bytes += j.file.size; updateTotal(); }
+          else {
+            let h;
+            try { h = await window.avHash.contentHash(j.file, { signal, progress: (n) => { v.bytes += n; updateTotal(); } }); }
+            catch (e) { if (signal.aborted) return; why = 'could not be read on this computer'; }
+            if (h && h !== r.hash) why = 'content is different from the file on this computer';
+          }
+          if (why) problems.push({ job: j, why: j.state === 'skipped' ? why + ' (it was already there, yours was skipped)' : why });
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    } catch (e) {
+      if (!signal.aborted) error = e.message;
+    }
+    verifying = null;
+    updateTotal();
+    drawVerify(jobs.length, problems, signal.aborted, error);
+    if (verifyQueue.length) startVerify();
+  }
+  // remoteHashes asks the server for content hashes, a few hundred files
+  // or about a gigabyte at a time.
+  async function remoteHashes(paths, sizes, signal) {
+    const out = new Map();
+    for (let i = 0; i < paths.length && !signal.aborted;) {
+      const group = [];
+      let bytes = 0;
+      while (i < paths.length && group.length < 300 && (bytes < (1 << 30) || !group.length)) { bytes += sizes[i]; group.push(paths[i++]); }
+      const r = await fetch('/api/files/hashes', { method: 'POST', headers: { 'X-AV': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: group }), signal });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      for (const it of (await r.json()).items) out.set(it.path, it);
+    }
+    return out;
+  }
+  function drawVerify(n, problems, stopped, error) {
+    const box = $('up-verify');
+    if (error) return box.replaceChildren(el('div', { class: 'vf warn' }, icon('triangle-alert'), el('span', {}, 'Could not check the uploads: ' + error)));
+    if (stopped) return box.replaceChildren(el('div', { class: 'vf' }, icon('info'), el('span', {}, 'Checking stopped.')));
+    if (!problems.length) {
+      return box.replaceChildren(el('div', { class: 'vf ok' }, icon('shield-check'),
+        el('span', {}, n === 1 ? 'Checked: the file on AeroVault is identical to yours' : `Checked: all ${n} files on AeroVault are identical to yours`)));
+    }
+    const list = el('div', { class: 'vf-list' }, ...problems.slice(0, 50).map((p) => el('div', { class: 'vf-item', title: p.job.path },
+      el('b', {}, p.job.rel), el('span', {}, p.why))));
+    if (problems.length > 50) list.append(el('div', { class: 'vf-item' }, el('span', {}, `…and ${problems.length - 50} more`)));
+    box.replaceChildren(el('div', { class: 'vf warn' }, icon('triangle-alert'),
+      el('span', { class: 'grow' }, `${problems.length} of ${n} file${n > 1 ? 's are' : ' is'} not right on AeroVault`),
+      el('button', { class: 'btn small', onclick: () => { box.replaceChildren(); reupload(problems.map((p) => p.job)); } }, icon('upload'), 'Upload again')), list);
+  }
+  // reupload sends files again over whatever is there now.
+  function reupload(jobs) {
+    const batch = { ...newBatch(), dest: '/', conflict: 'replace' };
+    enqueue(jobs.map((j) => ({ file: j.file, rel: j.path.slice(1) })), batch);
+  }
+
+  // ---------- check a folder against one on this computer ----------
+  // Lists both, then compares: missing here or there, different size,
+  // different content (hashes), and which copy is newer by its date.
+  let ck = null;
+  function openCheck(path) {
+    if (ck && ck.ctrl) ck.ctrl.abort();
+    ck = { path, ctrl: null, upload: [] };
+    const name = path === '/' ? 'My files' : base(path);
+    $('ck-title').textContent = `Check "${name}" against my computer`;
+    $('ck-text').textContent = `Choose the same folder on this computer (the one you uploaded "${name}" from). Every file in it is compared with ${path === '/' ? 'My files' : path} on AeroVault: what is missing, what is different, and which copy is newer. Nothing is changed until you choose to upload.`;
+    $('ck-status').textContent = '';
+    $('ck-results').replaceChildren();
+    $('ck-meter').classList.add('hidden');
+    $('ck-pick').classList.remove('hidden');
+    $('ck-pick').disabled = false;
+    $('ck-upload').classList.add('hidden');
+    $('ck-content-row').classList.remove('hidden');
+    if (!$('check').open) $('check').showModal();
+  }
+  $('check').addEventListener('close', () => { if (ck && ck.ctrl) ck.ctrl.abort(); });
+  const ckStatus = (t) => { $('ck-status').textContent = t; };
+  const ckMeter = (frac) => {
+    $('ck-meter').classList.toggle('hidden', frac == null);
+    $('ck-meter').classList.toggle('busy', frac === -1);
+    if (frac != null && frac >= 0) $('ck-meter').firstElementChild.style.width = (frac * 100).toFixed(1) + '%';
+  };
+
+  // pickLocalFolder resolves to [{rel, file}] (rel without the folder's own
+  // name), or null when nothing was chosen.
+  async function pickLocalFolder(signal) {
+    const files = [];
+    if (typeof window.showDirectoryPicker === 'function') {
+      let dir;
+      try { dir = await window.showDirectoryPicker({ id: 'av-check', mode: 'read' }); }
+      catch (e) { if (e.name === 'AbortError') return null; dir = null; }
+      if (dir) {
+        ckMeter(-1);
+        const tick = setInterval(() => ckStatus(`Reading your folder… ${files.length} files`), 250);
+        try { await walkHandle(dir, '', (f) => files.push(f), { get cancelled() { return signal.aborted; } }); }
+        finally { clearInterval(tick); }
+        return files;
+      }
+    }
+    // the classic folder picker: the browser reads the whole folder first
+    return new Promise((resolve) => {
+      const input = el('input', { type: 'file', webkitdirectory: '', multiple: '', class: 'hidden' });
+      document.body.append(input);
+      const done = (v) => { input.remove(); removeEventListener('focus', back); resolve(v); };
+      const back = () => setTimeout(() => { if (input.isConnected) { ckStatus('Reading your folder…'); ckMeter(-1); } }, 300);
+      input.onchange = () => done([...input.files].filter((f) => !JUNK.test(f.name))
+        .map((f) => ({ file: f, rel: (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name })));
+      input.oncancel = () => done(null);
+      addEventListener('focus', back, { once: true });
+      input.click();
+    });
+  }
+
+  $('ck-pick').onclick = async () => {
+    const c = ck;
+    c.ctrl = new AbortController();
+    const signal = c.ctrl.signal;
+    const content = $('ck-content').checked;
+    $('ck-pick').disabled = true;
+    $('ck-results').replaceChildren();
+    $('ck-upload').classList.add('hidden');
+    try {
+      const local = await pickLocalFolder(signal);
+      if (!local) { ckStatus(''); ckMeter(null); return; }
+      if (signal.aborted) return;
+      ckStatus(`Listing ${c.path === '/' ? 'My files' : base(c.path)} on AeroVault…`);
+      ckMeter(-1);
+      const tree = await api('GET', '/api/files/tree?path=' + q(c.path));
+      const remote = new Map(tree.files.map((f) => [f.path, f]));
+      const res = { same: 0, missing: [], onlyThere: [], newerHere: [], newerThere: [], differ: [] };
+      const sorted = (f, r) => (f.lastModified > r.mtime + 2000 ? res.newerHere : r.mtime > f.lastModified + 2000 ? res.newerThere : res.differ);
+      const toHash = [];
+      const seen = new Set();
+      for (const { rel, file } of local) {
+        seen.add(rel);
+        const r = remote.get(rel);
+        if (!r) res.missing.push({ rel, file });
+        else if (r.size !== file.size) sorted(file, r).push({ rel, file, why: `${fmtSize(file.size)} here, ${fmtSize(r.size)} on AeroVault` });
+        else if (content) toHash.push({ rel, file, r });
+        else res.same++;
+      }
+      for (const r of tree.files) if (!seen.has(r.path) && !JUNK.test(base('/' + r.path))) res.onlyThere.push({ rel: r.path });
+      if (toHash.length) {
+        const all = toHash.reduce((a, x) => a + x.file.size, 0);
+        let doneBytes = 0;
+        const show = () => { ckStatus(`Comparing contents… ${fmtSize(doneBytes)} of ${fmtSize(all)}`); ckMeter(all ? doneBytes / all : 1); };
+        show();
+        const hashes = await remoteHashes(toHash.map((x) => join(c.path, x.rel)), toHash.map((x) => x.file.size), signal);
+        let next = 0;
+        const worker = async () => {
+          while (next < toHash.length && !signal.aborted) {
+            const x = toHash[next++];
+            const r = hashes.get(join(c.path, x.rel));
+            let h = '';
+            try { h = await window.avHash.contentHash(x.file, { signal, progress: (n) => { doneBytes += n; show(); } }); }
+            catch (e) { if (signal.aborted) return; }
+            if (r && !r.missing && !r.error && h && h === r.hash) res.same++;
+            else sorted(x.file, x.r).push({ rel: x.rel, file: x.file, why: !h ? 'could not be read here' : r && r.error ? 'could not be read on AeroVault' : 'same size, different content' });
+          }
+        };
+        await Promise.all([worker(), worker()]);
+      }
+      if (signal.aborted) return;
+      ckMeter(null);
+      drawCheck(c, res, local.length, tree.truncated, content);
+    } catch (e) {
+      if (!signal.aborted) { ckMeter(null); ckStatus('Could not check: ' + e.message); }
+    } finally {
+      $('ck-pick').disabled = false;
+      $('ck-pick').querySelector('span').textContent = 'Choose another folder…';
+    }
+  };
+
+  function drawCheck(c, res, n, truncated, content) {
+    const problems = res.missing.length + res.newerHere.length + res.newerThere.length + res.differ.length;
+    ckStatus(problems ? `${n} files on this computer: ${res.same} identical, ${problems} to look at.`
+      : `All ${n} files on this computer are on AeroVault and identical${content ? ' (contents compared)' : ' (same size)'}.`);
+    const group = (items, title, cls, help, open) => {
+      if (!items.length) return null;
+      const list = el('div', { class: 'ck-list' }, ...items.slice(0, 300).map((x) => el('div', { class: 'ck-item', title: x.rel },
+        el('span', {}, x.rel), x.why ? el('span', { class: 'muted' }, x.why) : null)));
+      if (items.length > 300) list.append(el('div', { class: 'ck-item muted' }, `…and ${items.length - 300} more`));
+      return el('details', { class: 'ck-group ' + cls, open: open || null },
+        el('summary', {}, el('b', {}, String(items.length)), ' ', title), el('p', { class: 'muted small' }, help), list);
+    };
+    $('ck-results').replaceChildren(...[
+      !problems ? el('div', { class: 'vf ok' }, icon('shield-check'), el('span', {}, 'Everything is backed up correctly.')) : null,
+      group(res.missing, 'missing on AeroVault', 'bad', 'On this computer but not on AeroVault (never uploaded, or deleted there).', true),
+      group(res.newerHere, 'newer on this computer', 'bad', 'Changed here after the copy on AeroVault: uploading replaces the old copy (it is kept under Versions if versioning is on).', true),
+      group(res.differ, 'different, same date', 'bad', 'Same name and date but not the same file: the copy on AeroVault may be damaged. Uploading replaces it with yours.', true),
+      group(res.newerThere, 'newer on AeroVault', 'warn', 'Changed on AeroVault after the copy on this computer (edited in the browser, or from another device). Left as they are.', false),
+      group(res.onlyThere, 'only on AeroVault', 'info', 'Not in the folder on this computer. Left as they are.', false),
+      truncated ? el('p', { class: 'muted small' }, 'This folder is very large: only the first 200,000 files on AeroVault were compared.') : null,
+    ].filter(Boolean));
+    c.upload = [...res.missing, ...res.newerHere, ...res.differ];
+    const b = $('ck-upload');
+    b.classList.toggle('hidden', !c.upload.length);
+    b.querySelector('span').textContent = `Upload ${c.upload.length} missing and changed`;
+    $('ck-pick').classList.toggle('hidden', c.upload.length > 0);
+  }
+  $('ck-upload').onclick = () => {
+    const c = ck;
+    if (!c || !c.upload.length) return;
+    const batch = { ...newBatch(), dest: c.path, conflict: 'replace' };
+    enqueue(c.upload.map((x) => ({ file: x.file, rel: x.rel })), batch);
+    $('check').close();
+  };
+
+  // existsThere looks the file up in its folder's listing, fetched once per
+  // folder and upload batch.
+  async function existsThere(job) {
+    const b = job.batch;
+    const dir = parent(job.path);
+    b.listings = b.listings || new Map();
+    if (!b.listings.has(dir)) {
+      b.listings.set(dir, api('GET', '/api/files?path=' + q(dir))
+        .then((d) => new Set(d.entries.filter((e) => !e.isDir).map((e) => e.name)), () => new Set()));
+    }
+    return (await b.listings.get(dir)).has(base(job.path));
   }
 
   // askReplace asks what to do with a file that is already there, one
@@ -1967,7 +2337,7 @@
     const bar = row.querySelector('.bar i');
     const meta = row.querySelector('.m');
     const started = performance.now();
-    let overwrite = false;
+    let overwrite = job.batch.conflict === 'replace'; // "Upload again" and fixes from a check replace at once
     let sent = 0;
     let up = null;
     const count = (n) => { sent += n; sentBytes += n; };
@@ -1989,6 +2359,13 @@
     };
     meta.textContent = 'Starting…';
     try {
+      // Already there? Decide before sending anything, so a replaced file
+      // goes up once (not first refused, then sent again).
+      if (!overwrite && await existsThere(job)) {
+        if (!(await askReplace(job))) return 'skipped';
+        overwrite = true;
+      }
+      if (signal.aborted) throw aborted();
       if (file.size <= SMALL_FILE) {
         // One request: no session, no finish call. Most photos take this path.
         const put = async () => {

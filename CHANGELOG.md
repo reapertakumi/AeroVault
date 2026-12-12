@@ -6,6 +6,13 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ## [Unreleased]
 
+- **Uploads are checked**: when everything is uploaded, each file is compared with the original on your computer (size and content hash). Missing, cut-short or changed files are listed with *Upload again*
+- **Check against my computer** (right-click a folder, or an empty spot): compares a folder on AeroVault with the same folder on your computer and shows what is missing, damaged, newer here or newer on AeroVault, with one button to upload what is missing or changed
+- **Right-click on an empty spot** of a folder: new folder, Markdown note or text file, upload, refresh, select all, list/grid
+- Upload folder opens the folder directly in Chrome and Edge and starts uploading while it is still being read; elsewhere the panel says it is reading the folder. The Upload button spins while the file window is open, so it can't be started twice
+- Replacing files that are already there is much faster: each file is sent once (it used to be sent, refused, then sent again)
+- Enter creates the folder or file in *New folder* and the other small dialogs; menus close when you click anywhere else
+
 ## [1.0.0] - 2026-12-08
 
 The first numbered release.

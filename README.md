@@ -12,6 +12,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **2-step login** with any authenticator app (Google/Microsoft Authenticator, 2FAS, Aegis, 1Password, Bitwarden), 10 one-time recovery codes, and **app passwords** for WebDAV
 - **Update notice**: admins see when a newer image is out, with the list of changes and the command to update
 - WebDAV at `/dav/` with a setup page in the UI (Windows Explorer, macOS Finder, iOS Files, Android apps, rclone)
+- **Upload check**: after an upload every file is compared with the original on your computer (size and a content hash), so missing, cut-short or damaged files are found and can be sent again. *Check against my computer* on any folder (right-click) compares it with the same folder on your computer: missing, damaged, newer here or newer on AeroVault
 - **Trash with Undo**: deleting (in the UI or over WebDAV) moves items to the trash (30 days by default, adjustable per user); the toast has an Undo button
 - **File versions** like Syncthing: when a file is overwritten (web, WebDAV, apps that save by rename) the old copy is kept. Modes: off, trash can, simple (keep N) and staggered. Open **Versions…** on a file to preview, download or restore one
 - **Storage page**: what is using your space by type (photos, videos, music, documents, archives), versions, trash, the largest files, disk space, and a duplicate finder

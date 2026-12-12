@@ -396,6 +396,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   </div>
   <div class="up-sub"><span id="up-sub"></span><button class="link danger hidden" id="btn-uploads-cancel">Cancel all</button></div>
   <div class="meter"><i id="up-total"></i></div>
+  <div id="up-verify"></div>
   <div id="up-list"></div>
   <div class="up-more hidden" id="up-more"></div>
 </div>
@@ -458,6 +459,23 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 <div id="menu" class="hidden" role="menu"></div>
 
 <div id="toasts"></div>
+
+<dialog id="check" class="wide">
+  <form method="dialog">
+    <h3 id="ck-title">Check against my computer</h3>
+    <p class="muted small" id="ck-text"></p>
+    <label class="check" id="ck-content-row"><input type="checkbox" id="ck-content" checked> Compare the contents too: finds damaged or changed files (reads every file, slower)</label>
+    <div class="meter hidden" id="ck-meter"><i></i></div>
+    <p class="small" id="ck-status"></p>
+    <div id="ck-results"></div>
+    <div class="btns">
+      <button type="button" class="btn primary" id="ck-pick"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg><span>Choose the folder…</span></button>
+      <button type="button" class="btn primary hidden" id="ck-upload"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg><span></span></button>
+      <div class="spacer"></div>
+      <button value="close" class="btn">Close</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="modal">
   <form method="dialog" id="modal-form">
@@ -619,6 +637,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 </dialog>
 
 <script src="/assets/md.js"></script>
+<script src="/assets/hash.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

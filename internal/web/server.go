@@ -46,6 +46,7 @@ type Server struct {
 	Updates  *update.Checker
 	Version  string
 	Release  string // like 1.0.0
+	Hashes   *files.Hashes
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -107,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/files/content", a(s.handleDownload))
 	mux.Handle("PUT /api/files/content", a(s.handlePut))
 	mux.Handle("GET /api/files/zip", a(s.handleZip))
+	mux.Handle("POST /api/files/hashes", a(s.handleHashes))
+	mux.Handle("GET /api/files/tree", a(s.handleTree))
 	mux.Handle("POST /api/files/mkdir", a(s.handleMkdir))
 	mux.Handle("POST /api/files/move", a(s.handleMove))
 	mux.Handle("POST /api/files/delete", a(s.handleDelete))
