@@ -921,3 +921,33 @@ body.dropping .drop-card, body.dropping #sp-list { border-color: var(--accent); 
 .br-row.same > b { color: var(--muted); font-weight: 400; }
 .br-row .ic { width: 14px; height: 14px; color: var(--faint); flex: none; }
 #drive-card .chip select { padding-left: 4px; }
+
+/* photos: tabs, albums, map */
+.seg a { height: 100%; padding: 0 12px; border-radius: 7px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; text-decoration: none; }
+.seg a .ic { width: 15px; height: 15px; }
+.seg a:hover { color: var(--text); }
+.seg a.on { background: var(--surface-3); color: var(--text); }
+@media (max-width: 640px) { #ph-tabs a { padding: 0 9px; } #ph-tabs a .ic { display: none; } }
+.albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px 14px; }
+.album { color: inherit; text-decoration: none; display: block; }
+.album .ph { border-radius: var(--r-lg); margin-bottom: 8px; }
+.album .name { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album:hover .ph img { transform: scale(1.03); }
+.map { position: relative; height: calc(100vh - 230px); min-height: 360px; overflow: hidden; border-radius: var(--r-lg); border: 1px solid var(--line);
+  background: #aad3df; touch-action: none; user-select: none; cursor: grab; }
+.map:active { cursor: grabbing; }
+.map-tiles img { position: absolute; left: 0; top: 0; width: 256px; height: 256px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.map-tiles img.ok { opacity: 1; }
+:root:not([data-theme=light]) .map-tiles img { filter: brightness(.82) contrast(1.05) saturate(.85); }
+.map-marks { position: absolute; inset: 0; pointer-events: none; }
+.map-pin { position: absolute; left: 0; top: 0; width: 56px; height: 56px; padding: 0; border: 3px solid #fff; border-radius: 12px; overflow: visible;
+  background: var(--surface-2); box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: pointer; pointer-events: auto; }
+.map-pin::after { content: ''; position: absolute; left: 50%; bottom: -9px; translate: -50% 0; border: 6px solid transparent; border-top-color: #fff; }
+.map-pin img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
+.map-pin:hover { z-index: 2; scale: 1.08; }
+.map-count { position: absolute; top: -9px; right: -9px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+.map-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.map-zoom .icon-btn { background: var(--surface); border: 1px solid var(--line); }
+.map-attr { position: absolute; right: 0; bottom: 0; padding: 2px 6px; font-size: 11px; background: rgba(255,255,255,.75); color: #333; border-top-left-radius: 6px; }
+.map-attr a { color: #0645ad; }

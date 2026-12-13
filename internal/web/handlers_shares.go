@@ -671,5 +671,8 @@ func (s *Server) shareMoved(userID int64, from, to string) {
 	t, err2 := files.CleanRel(to)
 	if err1 == nil && err2 == nil {
 		s.Shares.Move(userID, f, t)
+		if s.Photos != nil {
+			s.Photos.Move(userID, f, t)
+		}
 	}
 }

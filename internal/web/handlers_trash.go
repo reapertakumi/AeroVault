@@ -163,5 +163,8 @@ func (s *Server) moveStyles(userID int64, from, to string) {
 		if s.Shares != nil {
 			s.Shares.Move(userID, f, t)
 		}
+		if s.Photos != nil {
+			s.Photos.Move(userID, f, t)
+		}
 	}
 }

@@ -191,6 +191,32 @@ var migrations = []string{
 		last_text  TEXT NOT NULL DEFAULT '',
 		detail     TEXT NOT NULL DEFAULT ''
 	);`,
+	// v13: photo albums, and where photos were taken (from EXIF)
+	`CREATE TABLE albums(
+		id         INTEGER PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		cover      TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX albums_user ON albums(user_id);
+	CREATE TABLE album_items(
+		album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+		path     TEXT NOT NULL,
+		added_at INTEGER NOT NULL,
+		PRIMARY KEY(album_id, path)
+	);
+	CREATE TABLE photo_places(
+		user_id INTEGER NOT NULL,
+		path    TEXT NOT NULL,
+		size    INTEGER NOT NULL,
+		mtime   INTEGER NOT NULL,
+		lat     REAL NOT NULL DEFAULT 0,
+		lon     REAL NOT NULL DEFAULT 0,
+		taken   INTEGER NOT NULL DEFAULT 0,
+		has_gps INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY(user_id, path)
+	);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

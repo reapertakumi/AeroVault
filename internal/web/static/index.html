@@ -143,20 +143,54 @@
       <!-- Photos -->
       <section id="view-photos" class="view hidden">
         <div class="headrow">
-          <div><div class="crumbs muted" id="photos-count"></div><h1>Photos &amp; videos</h1></div>
+          <div><div class="crumbs muted" id="photos-count"></div><h1 id="photos-title">Photos &amp; videos</h1></div>
           <div class="spacer"></div>
-          <div class="seg toggle">
+          <div class="seg toggle" id="ph-tabs">
+            <a href="#/photos" data-t="timeline"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Timeline</a>
+            <a href="#/photos/albums" data-t="albums"><svg class="ic"><use href="/assets/icons.svg#i-book-image"/></svg>Albums</a>
+            <a href="#/photos/map" data-t="map"><svg class="ic"><use href="/assets/icons.svg#i-map"/></svg>Map</a>
+          </div>
+          <div class="seg toggle" id="ph-filter">
             <button id="ph-all" class="on">All</button>
             <button id="ph-img">Photos</button>
             <button id="ph-vid">Videos</button>
           </div>
+          <button class="btn hidden" id="alb-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>New album</button>
+          <button class="btn hidden" id="alb-menu"><svg class="ic"><use href="/assets/icons.svg#i-ellipsis-vertical"/></svg></button>
         </div>
-        <div id="timeline"></div>
-        <div id="timeline-more"></div>
-        <div class="empty hidden" id="photos-empty">
-          <svg class="ic xl"><use href="/assets/icons.svg#i-images"/></svg>
-          <h3>No photos or videos yet</h3>
-          <p class="muted">Everything you upload in any folder shows up here, newest first.</p>
+        <div id="ph-timeline">
+          <div id="timeline"></div>
+          <div id="timeline-more"></div>
+          <div class="empty hidden" id="photos-empty">
+            <svg class="ic xl"><use href="/assets/icons.svg#i-images"/></svg>
+            <h3>No photos or videos yet</h3>
+            <p class="muted">Everything you upload in any folder shows up here, newest first.</p>
+          </div>
+        </div>
+        <div id="ph-albums" class="hidden">
+          <div class="albums" id="albums"></div>
+          <div class="empty hidden" id="albums-empty">
+            <svg class="ic xl"><use href="/assets/icons.svg#i-book-image"/></svg>
+            <h3>No albums yet</h3>
+            <p class="muted">Make one with New album, or right-click photos (or select several) and choose Add to album. Photos stay where they are: an album only points to them.</p>
+          </div>
+        </div>
+        <div id="ph-album" class="hidden">
+          <div class="mgrid" id="album-grid"></div>
+          <div class="empty hidden" id="album-empty">
+            <svg class="ic xl"><use href="/assets/icons.svg#i-images"/></svg>
+            <h3>This album is empty</h3>
+            <p class="muted">Right-click photos in the timeline or in your folders and choose Add to album.</p>
+          </div>
+        </div>
+        <div id="ph-map" class="hidden">
+          <div class="map" id="map">
+            <div class="map-tiles"></div>
+            <div class="map-marks"></div>
+            <div class="map-zoom"><button class="icon-btn" id="map-in" title="Zoom in"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg></button><button class="icon-btn" id="map-out" title="Zoom out"><svg class="ic"><use href="/assets/icons.svg#i-minus"/></svg></button></div>
+            <div class="map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+          </div>
+          <p class="muted small" id="map-note"></p>
         </div>
       </section>
 
@@ -447,6 +481,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   <span id="sel-count"></span>
   <button class="icon-btn" id="sel-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></button>
   <button class="icon-btn" id="sel-move" title="Move"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg></button>
+  <button class="icon-btn" id="sel-album" title="Add to album"><svg class="ic"><use href="/assets/icons.svg#i-book-image"/></svg></button>
   <button class="icon-btn" id="sel-rename" title="Rename all"><svg class="ic"><use href="/assets/icons.svg#i-text-cursor-input"/></svg></button>
   <button class="icon-btn danger" id="sel-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
   <span class="divider"></span>

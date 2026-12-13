@@ -24,6 +24,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/guard"
 	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/offsite"
+	"github.com/reapertakumi/aerovault/internal/photos"
 	"github.com/reapertakumi/aerovault/internal/shares"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
@@ -57,6 +58,7 @@ type Server struct {
 	Alerts   *alerts.Alerts
 	Guard    *guard.Guard
 	Offsite  *offsite.Service
+	Photos   *photos.Store
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -163,6 +165,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/thumb", a(s.handleThumb))
 	mux.Handle("POST /api/thumb", a(s.handlePoster))
 	mux.Handle("GET /api/media", a(s.handleMedia))
+	mux.Handle("GET /api/places", a(s.handlePlaces))
+	mux.Handle("GET /api/albums", a(s.handleAlbums))
+	mux.Handle("POST /api/albums", a(s.handleAlbumCreate))
+	mux.Handle("GET /api/albums/{id}", a(s.handleAlbum))
+	mux.Handle("POST /api/albums/{id}", a(s.handleAlbumUpdate))
+	mux.Handle("DELETE /api/albums/{id}", a(s.handleAlbumDelete))
+	mux.Handle("POST /api/albums/{id}/items", a(s.handleAlbumItems))
 	mux.Handle("GET /api/search", a(s.handleSearch))
 	mux.Handle("POST /api/uploads", a(s.handleUploadCreate))
 	mux.Handle("GET /api/uploads/{id}", a(s.handleUploadStatus))
@@ -234,7 +243,7 @@ func (s *Server) securityHeaders(h http.Handler) http.Handler {
 				ancestors, xfo = "'self'", "SAMEORIGIN"
 			}
 			hd.Set("X-Frame-Options", xfo)
-			hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors "+ancestors)
+			hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; style-src 'self'; script-src 'self'; frame-ancestors "+ancestors)
 		}
 		h.ServeHTTP(w, r)
 	})

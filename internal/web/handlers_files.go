@@ -448,4 +448,5 @@ func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) written(userID int64, rel, abs string) {
 	s.Thumbs.Warm(userID, rel, abs)
 	s.Files.Index.Update(userID, rel, abs)
+	go s.notePlace(userID, rel, abs)
 }

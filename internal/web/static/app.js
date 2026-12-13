@@ -269,7 +269,10 @@
       show('files');
       loadFiles();
     } else if (h === '#/home') { show('home'); loadHome(); }
-    else if (h === '#/photos') { show('photos'); loadPhotos(); }
+    else if (h === '#/photos') { show('photos'); photoTab('timeline'); loadPhotos(); }
+    else if (h === '#/photos/albums') { show('photos'); photoTab('albums'); loadAlbums(); }
+    else if (h.startsWith('#/photos/albums/')) { show('photos'); photoTab('album'); loadAlbum(+h.slice(16)); }
+    else if (h === '#/photos/map') { show('photos'); photoTab('map'); loadMap(); }
     else if (h === '#/connect') { show('connect'); renderConnect(); }
     else if (h === '#/trash') { show('trash'); loadTrash(); }
     else if (h === '#/storage') { show('storage'); loadStorage(); }
@@ -492,6 +495,7 @@
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       selected.size > 1 && selected.has(p) && { icon: 'text-cursor-input', label: `Rename ${selected.size} items…`, run: () => openBulkRename([...selected]) },
       !f.isDir && ext(f.name) === 'zip' && { icon: 'package', label: 'Extract here', run: () => unzipItem(p) },
+      !f.isDir && /image|video/.test(kindOf(f.name)) && { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum(selected.has(p) && selected.size > 1 ? [...selected] : [p]) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
       !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
       !f.isDir && phoneMenu(f, p),
@@ -557,6 +561,11 @@
   $('sel-delete').onclick = () => deletePaths([...selected]);
   $('sel-move').onclick = () => pickAndMove([...selected]);
   $('sel-rename').onclick = () => openBulkRename([...selected]);
+  $('sel-album').onclick = () => {
+    const media = [...selected].filter((p) => /image|video/.test(kindOf(base(p))));
+    if (!media.length) return toast('Select photos or videos to add them to an album', true);
+    addToAlbum(media);
+  };
   $('sel-download').onclick = () => {
     const list = [...selected];
     if (list.length === 1) {
@@ -1112,6 +1121,7 @@
         openMenu(e.clientX, e.clientY, [
           { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
           { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+          { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum([m.path]) },
           '-',
           { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
         ]);
@@ -1123,9 +1133,246 @@
   for (const [id, f] of [['ph-all', 'all'], ['ph-img', 'img'], ['ph-vid', 'vid']]) {
     $(id).onclick = () => {
       photoFilter = f;
-      document.querySelectorAll('#view-photos .seg button').forEach((b) => b.classList.toggle('on', b.id === id));
+      document.querySelectorAll('#ph-filter button').forEach((b) => b.classList.toggle('on', b.id === id));
       renderPhotos();
     };
+  }
+
+  // ---------- albums ----------
+  let albumNow = null;
+  function photoTab(t) {
+    for (const id of ['timeline', 'albums', 'album', 'map']) $('ph-' + id).classList.toggle('hidden', id !== t);
+    $('ph-tabs').querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.t === t || (t === 'album' && a.dataset.t === 'albums')));
+    $('ph-filter').classList.toggle('hidden', t !== 'timeline');
+    $('alb-new').classList.toggle('hidden', t !== 'albums');
+    $('alb-menu').classList.toggle('hidden', t !== 'album');
+    if (t !== 'album') $('photos-title').textContent = 'Photos & videos';
+    if (t !== 'map' && mapState) mapState.stop();
+  }
+  async function loadAlbums() {
+    document.title = 'Albums · AeroVault';
+    let d;
+    try { d = await api('GET', '/api/albums'); } catch (e) { return toast(e.message, true); }
+    $('photos-count').textContent = `${d.albums.length} album${d.albums.length === 1 ? '' : 's'}`;
+    $('albums-empty').classList.toggle('hidden', d.albums.length > 0);
+    $('albums').replaceChildren(...d.albums.map((a) => {
+      const cover = el('div', { class: 'ph' }, icon('book-image'));
+      if (a.cover) addPreview(cover, { name: base(a.cover), mtime: 0, size: 0 }, a.cover);
+      return el('a', { class: 'album', href: '#/photos/albums/' + a.id }, cover,
+        el('div', { class: 'name' }, a.name), el('div', { class: 'muted small' }, `${a.count} item${a.count === 1 ? '' : 's'}`));
+    }));
+  }
+  async function newAlbum(paths) {
+    const v = await modal({ title: 'New album', fields: [{ id: 'name', label: 'Name', value: '' }], ok: 'Create' });
+    if (!v || !v.name.trim()) return null;
+    try {
+      const a = await api('POST', '/api/albums', { name: v.name.trim(), paths: paths || [] });
+      return a;
+    } catch (e) { toast(e.message, true); return null; }
+  }
+  $('alb-new').onclick = async () => { if (await newAlbum()) loadAlbums(); };
+  async function addToAlbum(paths) {
+    let d;
+    try { d = await api('GET', '/api/albums'); } catch (e) { return toast(e.message, true); }
+    const n = `${paths.length} item${paths.length === 1 ? '' : 's'}`;
+    if (!d.albums.length) {
+      const a = await newAlbum(paths);
+      if (a) toast(`Added ${n} to ${a.name}`, false, { label: 'Open', run: () => { location.hash = '#/photos/albums/' + a.id; } });
+      return;
+    }
+    const v = await modal({ title: 'Add ' + n + ' to an album', fields: [{ id: 'album', label: 'Album', type: 'select', value: String(d.albums[0].id),
+      options: d.albums.map((a) => [String(a.id), a.name]).concat([['new', 'New album…']]) }], ok: 'Add' });
+    if (!v) return;
+    if (v.album === 'new') {
+      const a = await newAlbum(paths);
+      if (a) toast(`Added ${n} to ${a.name}`, false, { label: 'Open', run: () => { location.hash = '#/photos/albums/' + a.id; } });
+      return;
+    }
+    try {
+      await api('POST', `/api/albums/${v.album}/items`, { paths });
+      const a = d.albums.find((x) => String(x.id) === v.album);
+      toast(`Added ${n} to ${a.name}`, false, { label: 'Open', run: () => { location.hash = '#/photos/albums/' + a.id; } });
+    } catch (e) { toast(e.message, true); }
+  }
+  async function loadAlbum(id) {
+    let d;
+    try { d = await api('GET', '/api/albums/' + id); } catch (e) { toast(e.message, true); location.hash = '#/photos/albums'; return; }
+    albumNow = d;
+    document.title = d.name + ' · AeroVault';
+    $('photos-title').textContent = d.name;
+    $('photos-count').replaceChildren(el('a', { class: 'link', href: '#/photos/albums' }, 'Albums'), ` · ${d.items.length} item${d.items.length === 1 ? '' : 's'}`);
+    $('album-empty').classList.toggle('hidden', d.items.length > 0);
+    $('album-grid').replaceChildren(...d.items.map((m, i) => {
+      const ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
+      addPreview(ph, m, m.path);
+      ph.onclick = () => openViewer(d.items, i);
+      ph.oncontextmenu = (e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [
+          { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
+          { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+          { icon: 'image', label: 'Use as cover', run: async () => { await api('POST', '/api/albums/' + id, { cover: m.path }).catch((err) => toast(err.message, true)); toast('Cover set'); } },
+          '-',
+          { icon: 'x', label: 'Remove from album', run: async () => {
+            try { await api('POST', `/api/albums/${id}/items`, { paths: [m.path], remove: true }); loadAlbum(id); } catch (err) { toast(err.message, true); }
+          } },
+        ]);
+      };
+      return ph;
+    }));
+  }
+  $('alb-menu').onclick = () => menuFrom($('alb-menu'), [
+    { icon: 'pencil', label: 'Rename album', run: async () => {
+      const v = await modal({ title: 'Rename album', fields: [{ id: 'name', label: 'Name', value: albumNow.name }], ok: 'Rename' });
+      if (!v || !v.name.trim()) return;
+      try { await api('POST', '/api/albums/' + albumNow.id, { name: v.name.trim() }); loadAlbum(albumNow.id); } catch (e) { toast(e.message, true); }
+    } },
+    { icon: 'download', label: 'Download all (.zip)', run: () => { location.href = '/api/files/zip?' + albumNow.items.map((m) => 'p=' + q(m.path)).join('&'); } },
+    '-',
+    { icon: 'trash-2', label: 'Delete album', danger: true, run: async () => {
+      const v = await modal({ title: 'Delete the album “' + albumNow.name + '”?', text: 'The photos stay where they are; only the album goes.', ok: 'Delete album', danger: true });
+      if (!v) return;
+      try { await api('DELETE', '/api/albums/' + albumNow.id); location.hash = '#/photos/albums'; } catch (e) { toast(e.message, true); }
+    } },
+  ]);
+
+  // ---------- photo map ----------
+  // A small map of OpenStreetMap tiles with the photos that carry a GPS
+  // position, grouped when they sit close together.
+  let mapState = null;
+  const TILE = 256;
+  const lon2x = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
+  const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILE * 2 ** z; };
+  async function loadMap() {
+    document.title = 'Map · AeroVault';
+    $('photos-count').textContent = 'Reading where photos were taken…';
+    $('map-note').textContent = '';
+    let d;
+    try { d = await api('GET', '/api/places'); } catch (e) { return toast(e.message, true); }
+    const pts = d.items.map((m) => ({ ...m, kind: 'image', size: 0 }));
+    $('photos-count').textContent = `${pts.length} of ${d.photos} JPEG photo${d.photos === 1 ? '' : 's'} have a location`;
+    $('map-note').textContent = 'Photos show up here when the camera saved where they were taken (most phones do, if location is on for the camera). Only JPEG photos for now. Map pictures are loaded from OpenStreetMap; your photos and their places stay on your Pi.';
+    startMap(pts);
+  }
+  function startMap(pts) {
+    const box = $('map'), tiles = box.querySelector('.map-tiles'), marks = box.querySelector('.map-marks');
+    const st = { z: 2, cx: 0, cy: 0, pts, tiles: new Map(), stopped: false };
+    if (mapState) mapState.stop();
+    mapState = st;
+    const W = () => box.clientWidth, H = () => box.clientHeight;
+    // fit all photos
+    if (pts.length) {
+      const lats = pts.map((p) => p.lat), lons = pts.map((p) => p.lon);
+      const [a, b, c, e] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+      let z = 16;
+      while (z > 1 && (lon2x(e, z) - lon2x(c, z) > W() - 80 || lat2y(a, z) - lat2y(b, z) > H() - 80)) z--;
+      st.z = z;
+      st.cx = (lon2x(c, z) + lon2x(e, z)) / 2;
+      st.cy = (lat2y(a, z) + lat2y(b, z)) / 2;
+    } else { st.cx = lon2x(10, 2); st.cy = lat2y(30, 2); }
+    function draw() {
+      if (st.stopped) return;
+      const n = 2 ** st.z, w = W(), h = H();
+      const ox = st.cx - w / 2, oy = st.cy - h / 2;
+      const want = new Set();
+      for (let tx = Math.floor(ox / TILE); tx <= Math.floor((ox + w) / TILE); tx++) {
+        for (let ty = Math.max(0, Math.floor(oy / TILE)); ty <= Math.min(n - 1, Math.floor((oy + h) / TILE)); ty++) {
+          const wx = ((tx % n) + n) % n;
+          const key = `${st.z}/${wx}/${ty}/${tx}`;
+          want.add(key);
+          let img = st.tiles.get(key);
+          if (!img) {
+            img = el('img', { alt: '', draggable: 'false', referrerpolicy: 'strict-origin-when-cross-origin' });
+            img.onload = () => img.classList.add('ok');
+            img.src = `https://tile.openstreetmap.org/${st.z}/${wx}/${ty}.png`;
+            st.tiles.set(key, img);
+            tiles.append(img);
+          }
+          img.style.transform = `translate(${tx * TILE - ox}px, ${ty * TILE - oy}px)`;
+        }
+      }
+      for (const [k, img] of st.tiles) if (!want.has(k)) { img.remove(); st.tiles.delete(k); }
+      // group photos within ~70px
+      const cells = new Map();
+      for (const p of st.pts) {
+        const x = lon2x(p.lon, st.z) - ox, y = lat2y(p.lat, st.z) - oy;
+        if (x < -60 || y < -60 || x > w + 60 || y > h + 60) continue;
+        const k = Math.floor(x / 70) + ',' + Math.floor(y / 70);
+        const c = cells.get(k);
+        if (c) { c.items.push(p); } else cells.set(k, { x, y, items: [p] });
+      }
+      marks.replaceChildren(...[...cells.values()].map((c) => {
+        c.items.sort((a, b) => (b.taken || b.mtime) - (a.taken || a.mtime));
+        const top = c.items[0];
+        const m = el('button', { class: 'map-pin', title: c.items.length > 1 ? `${c.items.length} photos` : top.name });
+        m.style.transform = `translate(${c.x - 28}px, ${c.y - 64}px)`;
+        const img = el('img', { alt: '', draggable: 'false', src: thumbURL(top.path, top.mtime) });
+        m.append(img);
+        if (c.items.length > 1) m.append(el('span', { class: 'map-count' }, String(c.items.length)));
+        m.onclick = (e) => { e.stopPropagation(); if (!st.moved) openViewer(c.items, 0); };
+        return m;
+      }));
+    }
+    function zoomAt(dz, px, py) {
+      const z = Math.max(1, Math.min(18, st.z + dz));
+      if (z === st.z) return;
+      const k = 2 ** (z - st.z);
+      const ox = st.cx - W() / 2 + px, oy = st.cy - H() / 2 + py;
+      st.cx = ox * k - px + W() / 2;
+      st.cy = oy * k - py + H() / 2;
+      st.z = z;
+      for (const img of st.tiles.values()) img.remove();
+      st.tiles.clear();
+      draw();
+    }
+    const ptrs = new Map();
+    let pinch = 0;
+    box.onpointerdown = (e) => {
+      if (e.target.closest('.map-zoom, .map-attr')) return;
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      st.moved = false;
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+    };
+    box.onpointermove = (e) => {
+      const p = ptrs.get(e.pointerId);
+      if (!p) return;
+      if (ptrs.size === 1) {
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        if (!st.moved && Math.hypot(dx, dy) < 4) return;
+        if (!st.moved) box.setPointerCapture(e.pointerId);
+        st.moved = true;
+        st.cx -= dx; st.cy -= dy;
+        p.x = e.clientX; p.y = e.clientY;
+        draw();
+      } else if (ptrs.size === 2) {
+        p.x = e.clientX; p.y = e.clientY;
+        const [a, b] = [...ptrs.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        st.moved = true;
+        if (pinch && Math.abs(Math.log2(d / pinch)) >= 0.7) {
+          const r = box.getBoundingClientRect();
+          zoomAt(d > pinch ? 1 : -1, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+          pinch = d;
+        }
+      }
+    };
+    const up = (e) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; };
+    box.onpointerup = box.onpointercancel = up;
+    let wheelAt = 0;
+    box.onwheel = (e) => {
+      e.preventDefault();
+      if (Date.now() - wheelAt < 180) return;
+      wheelAt = Date.now();
+      const r = box.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+    };
+    box.ondblclick = (e) => { const r = box.getBoundingClientRect(); zoomAt(1, e.clientX - r.left, e.clientY - r.top); };
+    $('map-in').onclick = () => zoomAt(1, W() / 2, H() / 2);
+    $('map-out').onclick = () => zoomAt(-1, W() / 2, H() / 2);
+    const ro = new ResizeObserver(draw);
+    ro.observe(box);
+    st.stop = () => { st.stopped = true; ro.disconnect(); for (const img of st.tiles.values()) img.remove(); st.tiles.clear(); marks.replaceChildren(); };
+    draw();
   }
 
   // ---------- viewer ----------
