@@ -164,6 +164,33 @@ var migrations = []string{
 		events  TEXT NOT NULL DEFAULT 'login,fail,guard,share',
 		guard   INTEGER NOT NULL DEFAULT 1
 	);`,
+	// v11: passkeys (sign in with a fingerprint, face or security key)
+	`CREATE TABLE passkeys(
+		id         INTEGER PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		cred_id    BLOB NOT NULL UNIQUE,
+		data       TEXT NOT NULL,
+		name       TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		last_used  INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX passkeys_user ON passkeys(user_id);`,
+	// v12: encrypted off-site copy of the backups
+	`CREATE TABLE offsite(
+		id         INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled    INTEGER NOT NULL DEFAULT 0,
+		endpoint   TEXT NOT NULL DEFAULT '',
+		region     TEXT NOT NULL DEFAULT '',
+		bucket     TEXT NOT NULL DEFAULT '',
+		prefix     TEXT NOT NULL DEFAULT '',
+		access_key TEXT NOT NULL DEFAULT '',
+		secret_key TEXT NOT NULL DEFAULT '',
+		passphrase TEXT NOT NULL DEFAULT '',
+		last_at    INTEGER NOT NULL DEFAULT 0,
+		last_ok    INTEGER NOT NULL DEFAULT 0,
+		last_text  TEXT NOT NULL DEFAULT '',
+		detail     TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

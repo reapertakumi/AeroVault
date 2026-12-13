@@ -275,7 +275,7 @@
     else if (h === '#/storage') { show('storage'); loadStorage(); }
     else if (h === '#/activity') { show('activity'); loadActivity(true); }
     else if (h === '#/shared') { show('shared'); loadShared(); }
-    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadUpdate(false).then(renderUpdateCard); }
+    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadOffsite(); loadUpdate(false).then(renderUpdateCard); }
     else location.hash = '#/home';
   }
   function show(v) {
@@ -2582,6 +2582,49 @@
 
   // ---------- admin: backups ----------
   let backupPoll;
+  // ---------- off-site copy ----------
+  let osPoll;
+  function drawOffsite(d) {
+    const c = d.config;
+    if (d.force || !(document.activeElement && document.activeElement.closest('#offsite'))) {
+      $('os-on').checked = c.enabled;
+      $('os-endpoint').value = c.endpoint; $('os-region').value = c.region; $('os-bucket').value = c.bucket;
+      $('os-prefix').value = c.prefix; $('os-access').value = c.accessKey;
+      $('os-secret').placeholder = d.hasSecret ? 'saved (type to change)' : '';
+      $('os-pass').placeholder = d.hasPassphrase ? 'saved (type to change: starts a new copy)' : '';
+      $('os-secret').value = ''; $('os-pass').value = '';
+    }
+    const st = d.status;
+    let t;
+    if (st.running) t = `${st.phase[0].toUpperCase() + st.phase.slice(1)}… ${st.total ? `${st.done} of ${st.total} files, ${fmtSize(st.bytes)}` : ''}`;
+    else if (st.lastAt) t = (st.lastOk ? 'Last copy ' : 'Last try failed ') + fmtDate(st.lastAt) + ': ' + st.lastText;
+    else t = c.enabled ? 'Not sent yet: it goes after the next backup, or use Send now.' : '';
+    $('os-status').textContent = t;
+    $('os-status').className = 'small ' + (st.running ? '' : st.lastAt && !st.lastOk ? 'error' : 'muted');
+    $('os-run').disabled = st.running;
+    clearTimeout(osPoll);
+    if (st.running && view === 'admin') osPoll = setTimeout(async () => { try { drawOffsite(await api('GET', '/api/admin/offsite')); } catch { /* ignore */ } }, 1500);
+  }
+  async function loadOffsite() {
+    try { drawOffsite({ ...(await api('GET', '/api/admin/offsite')), force: true }); } catch { /* ignore */ }
+  }
+  const offsiteBody = () => ({ enabled: $('os-on').checked, endpoint: $('os-endpoint').value, region: $('os-region').value, bucket: $('os-bucket').value,
+    prefix: $('os-prefix').value, accessKey: $('os-access').value, secretKey: $('os-secret').value, passphrase: $('os-pass').value });
+  async function saveOffsite() {
+    try { drawOffsite({ ...(await api('PUT', '/api/admin/offsite', offsiteBody())), force: true }); toast('Saved'); return true; } catch (e) { toast(e.message, true); return false; }
+  }
+  $('os-save').onclick = saveOffsite;
+  $('os-on').onchange = saveOffsite;
+  $('os-test').onclick = async () => {
+    if ($('os-secret').value || $('os-pass').value) { if (!(await saveOffsite())) return; }
+    $('os-test').disabled = true;
+    try { await api('POST', '/api/admin/offsite/test'); toast('Connected, wrote, read back and decrypted a test file'); } catch (e) { toast(e.message, true); }
+    finally { $('os-test').disabled = false; }
+  };
+  $('os-run').onclick = async () => {
+    try { drawOffsite(await api('POST', '/api/admin/offsite/run')); } catch (e) { toast(e.message, true); }
+  };
+
   async function loadBackups() {
     let d;
     try { d = await api('GET', '/api/admin/backups'); } catch (e) { return toast(e.message, true); }
@@ -3058,9 +3101,34 @@
   // ---------- security: 2-step login & app passwords ----------
   let security = null;
   async function loadSecurity() {
+    loadPasskeys();
     try { security = await api('GET', '/api/me/security'); } catch (e) { return toast(e.message, true); }
     renderSecurity();
   }
+  async function loadPasskeys() {
+    let d;
+    try { d = await api('GET', '/api/me/passkeys'); } catch { return; }
+    const why = !window.avPasskey.supported() ? 'This browser cannot use passkeys here. They need the HTTPS address with a name, like https://raspberrypi.local:8443 or your own domain.' : d.unavailable;
+    $('pk-text').textContent = 'Sign in with your fingerprint, face or phone instead of typing your password. Nothing to steal or phish.' + (why ? ' ' + why.charAt(0).toUpperCase() + why.slice(1) + '.' : '');
+    $('pk-add').classList.toggle('hidden', !!why);
+    $('pk-list').replaceChildren(...d.passkeys.map((p) => el('div', { class: 'app-pw' }, icon('fingerprint'),
+      el('div', { class: 'grow' }, el('div', {}, p.name), el('div', { class: 'muted small' }, 'Added ' + fmtDate(p.createdAt) + ' · ' + (p.lastUsed ? 'last used ' + fmtDate(p.lastUsed) : 'never used'))),
+      el('button', { type: 'button', class: 'icon-btn danger', title: 'Remove', onclick: async () => {
+        if (!confirm(`Remove the passkey “${p.name}”? You can still sign in with your password.`)) return;
+        try { await api('DELETE', '/api/me/passkeys/' + p.id); loadPasskeys(); } catch (e) { toast(e.message, true); }
+      } }, icon('trash-2')))));
+  }
+  $('pk-add').onclick = async () => {
+    try {
+      const b = await api('POST', '/api/me/passkeys/begin', { name: '' });
+      const answer = await window.avPasskey.create(b.options);
+      await api('POST', '/api/me/passkeys/finish?ticket=' + q(b.ticket), answer);
+      toast('Passkey added. Next time, choose “Sign in with a passkey”.');
+      loadPasskeys();
+    } catch (e) {
+      toast(e.name === 'NotAllowedError' ? 'Cancelled' : e.name === 'InvalidStateError' ? 'This device already has a passkey here' : e.message, true);
+    }
+  };
   function renderSecurity() {
     const s = security;
     if (!s) return;

@@ -43,6 +43,9 @@ type Manager struct {
 	FilesDir  string // live files tree
 	BackupDir string
 	Keep      int
+	// AfterRun, if set, is called with each new snapshot's directory once it
+	// is written and checked (the off-site copy hooks in here).
+	AfterRun func(ctx context.Context, dir string)
 
 	mu      sync.Mutex
 	running bool
@@ -134,6 +137,9 @@ func (m *Manager) Run(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	if _, err := m.check(ctx, name, false); err != nil {
 		log.Printf("restore check %s: %v", name, err)
+	}
+	if m.AfterRun != nil {
+		go m.AfterRun(context.WithoutCancel(ctx), filepath.Join(m.BackupDir, name))
 	}
 	return name, nil
 }
@@ -324,6 +330,9 @@ func (m *Manager) List() ([]Snapshot, error) {
 
 // Latest returns the newest complete snapshot name, or "".
 func (m *Manager) Latest() string { return m.latest() }
+
+// Dir is the directory of a snapshot.
+func (m *Manager) Dir(name string) string { return filepath.Join(m.BackupDir, name) }
 
 // Export streams snapshot name as a .tar.zst archive.
 func (m *Manager) Export(w io.Writer, name string) error {

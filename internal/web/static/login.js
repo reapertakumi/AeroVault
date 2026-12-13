@@ -5,6 +5,7 @@
 
   fetch('/api/status').then((r) => r.json()).then((s) => {
     if (s.user) { location.href = '/'; return; }
+    if (!s.setupNeeded && window.avPasskey.supported() && !/^[\d.]+$|^\[/.test(location.hostname)) $('passkey').classList.remove('hidden');
     if (s.setupNeeded) {
       setup = true;
       $('subtitle').textContent = 'First run: create the admin account';
@@ -58,6 +59,21 @@
     if (!r.ok) { const e = new Error(data.error || 'Sign in failed'); e.status = r.status; throw e; }
     return data;
   }
+
+  $('passkey').onclick = async () => {
+    $('error').textContent = '';
+    $('passkey').disabled = true;
+    try {
+      const b = await post('/api/login/passkey/begin', {});
+      const answer = await window.avPasskey.get(b.options);
+      await post('/api/login/passkey/finish?ticket=' + encodeURIComponent(b.ticket), answer);
+      location.href = '/';
+    } catch (err) {
+      $('error').textContent = err.name === 'NotAllowedError' ? 'Cancelled, or no passkey for this site on this device' : err.message;
+    } finally {
+      $('passkey').disabled = false;
+    }
+  };
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();

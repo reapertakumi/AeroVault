@@ -30,6 +30,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
 	"github.com/reapertakumi/aerovault/internal/guard"
+	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/health"
 	"github.com/reapertakumi/aerovault/internal/shares"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
@@ -71,9 +72,9 @@ func main() {
 			log.Fatal(err)
 		}
 		return
-	case "serve", "create-admin", "reset-password", "backup":
+	case "serve", "create-admin", "reset-password", "backup", "offsite-restore":
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (serve|healthcheck|create-admin|reset-password|backup|bench)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (serve|healthcheck|create-admin|reset-password|backup|offsite-restore|bench)\n", cmd)
 		os.Exit(2)
 	}
 
@@ -91,6 +92,8 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 	bm := &backup.Manager{DB: database, FilesDir: fsvc.FilesDir(), BackupDir: cfg.BackupDir, Keep: cfg.BackupKeep}
+	off := offsite.New(database, cfg.DataDir)
+	bm.AfterRun = func(ctx context.Context, dir string) { off.Sync(ctx, dir) }
 
 	switch cmd {
 	case "create-admin", "reset-password":
@@ -113,6 +116,31 @@ func main() {
 			}
 			fmt.Println("password updated")
 		}
+		return
+	case "offsite-restore":
+		// aerovault offsite-restore DIR: download and decrypt the off-site
+		// copy into DIR (DIR/aerovault.db and DIR/files). The settings come
+		// from this data folder's database, or from AV_OFFSITE_* variables
+		// when the Pi it lived on is gone.
+		if len(os.Args) != 3 {
+			log.Fatal("usage: aerovault offsite-restore DIR")
+		}
+		c := off.Get()
+		for k, p := range map[string]*string{"AV_OFFSITE_ENDPOINT": &c.Endpoint, "AV_OFFSITE_REGION": &c.Region, "AV_OFFSITE_BUCKET": &c.Bucket,
+			"AV_OFFSITE_PREFIX": &c.Prefix, "AV_OFFSITE_ACCESS_KEY": &c.AccessKey, "AV_OFFSITE_SECRET_KEY": &c.SecretKey, "AV_OFFSITE_PASSPHRASE": &c.Passphrase} {
+			if v := os.Getenv(k); v != "" {
+				*p = v
+			}
+		}
+		err := offsite.Restore(context.Background(), c, os.Args[2], func(rel string, done, total int) {
+			if done%100 == 0 || done == total {
+				fmt.Printf("%d/%d files\n", done, total)
+			}
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("restored into", os.Args[2], "- stop AeroVault, then put aerovault.db and files/ into the data folder")
 		return
 	case "backup":
 		name, err := bm.Run(context.Background())
@@ -167,7 +195,7 @@ func main() {
 	go acts.Run(ctx)
 	srv := &web.Server{
 		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(), Activity: acts,
-		Shares: shares.New(database), Alerts: alerts.New(database), Guard: guard.New(database),
+		Shares: shares.New(database), Offsite: off, Alerts: alerts.New(database), Guard: guard.New(database),
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),

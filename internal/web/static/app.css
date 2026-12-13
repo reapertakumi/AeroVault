@@ -909,3 +909,4 @@ body.dropping .drop-card, body.dropping #sp-list { border-color: var(--accent); 
 .sp-viewer { position: fixed; inset: 0; z-index: 80; background: rgba(5, 6, 9, .92); display: grid; place-items: center; }
 .sp-viewer img { max-width: 96vw; max-height: 92vh; object-fit: contain; }
 .sp-viewer .icon-btn { position: absolute; top: 12px; right: 12px; color: #fff; }
+.os-grid { gap: 0 12px; }

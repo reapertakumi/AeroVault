@@ -404,6 +404,30 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
             <tbody id="backups"></tbody>
           </table>
         </div>
+        <div class="card" id="offsite">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Off-site copy</h3>
+            <div class="spacer"></div>
+            <label class="check"><input type="checkbox" id="os-on"> On</label>
+          </div>
+          <p class="muted small">After each backup, an encrypted copy goes to cloud storage you rent (Backblaze B2, Cloudflare R2, AWS S3, Wasabi, any S3-compatible service), so a dead SD card, fire or theft does not take your files. Files are encrypted on the Pi with your passphrase; the provider only sees noise. Only changes are sent.</p>
+          <div class="fields2 os-grid">
+            <label class="field"><span>Endpoint</span><input id="os-endpoint" placeholder="https://s3.eu-central-003.backblazeb2.com" spellcheck="false"></label>
+            <label class="field"><span>Region (if asked)</span><input id="os-region" placeholder="eu-central-003 or auto" spellcheck="false"></label>
+            <label class="field"><span>Bucket</span><input id="os-bucket" spellcheck="false"></label>
+            <label class="field"><span>Folder in the bucket (optional)</span><input id="os-prefix" placeholder="aerovault" spellcheck="false"></label>
+            <label class="field"><span>Access key ID</span><input id="os-access" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Secret key</span><input id="os-secret" type="password" autocomplete="new-password"></label>
+          </div>
+          <label class="field"><span>Encryption passphrase (at least 12 characters)</span><input id="os-pass" type="password" autocomplete="new-password"></label>
+          <p class="muted small"><b>Write the passphrase down somewhere safe, away from the Pi.</b> Without it nobody, not even you, can read the copy. To restore on a new Pi: <code>docker exec aerovault aerovault offsite-restore /data/restore</code>.</p>
+          <div class="btnrow">
+            <button class="btn" id="os-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save</button>
+            <button class="btn" id="os-test"><svg class="ic"><use href="/assets/icons.svg#i-circle-check"/></svg>Test</button>
+            <button class="btn primary" id="os-run"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Send now</button>
+          </div>
+          <p class="small" id="os-status"></p>
+        </div>
       </section>
     </main>
   </div>
@@ -603,6 +627,10 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
       <button type="button" class="btn small" id="sec-2fa"></button>
       <button type="button" class="btn small hidden" id="sec-recovery"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>New recovery codes</button>
     </div>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>Passkeys</span>
+    <p class="muted small" id="pk-text">Sign in with your fingerprint, face or phone instead of typing your password. Nothing to steal or phish.</p>
+    <div id="pk-list"></div>
+    <div class="btnrow"><button type="button" class="btn small" id="pk-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a passkey</button></div>
     <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>App passwords</span>
     <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
     <div id="sec-apps"></div>
@@ -731,6 +759,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 
 <script src="/assets/md.js"></script>
 <script src="/assets/hash.js"></script>
+<script src="/assets/passkey.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

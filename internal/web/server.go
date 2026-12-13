@@ -23,6 +23,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/files"
 	"github.com/reapertakumi/aerovault/internal/guard"
 	"github.com/reapertakumi/aerovault/internal/health"
+	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/shares"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
@@ -55,6 +56,7 @@ type Server struct {
 	Shares   *shares.Store
 	Alerts   *alerts.Alerts
 	Guard    *guard.Guard
+	Offsite  *offsite.Service
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -86,6 +88,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/login/2fa", s.handleLogin2FA)
+	mux.HandleFunc("POST /api/login/passkey/begin", s.handlePasskeyLoginBegin)
+	mux.HandleFunc("POST /api/login/passkey/finish", s.handlePasskeyLoginFinish)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/tls/cert", s.handleCert)
 
@@ -121,6 +125,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/shares/{id}", a(s.handleShareUpdate))
 	mux.Handle("DELETE /api/shares/{id}", a(s.handleShareRemove))
 	mux.Handle("GET /api/users/names", a(s.handleUserNames))
+	mux.Handle("GET /api/me/passkeys", a(s.handlePasskeyList))
+	mux.Handle("POST /api/me/passkeys/begin", a(s.handlePasskeyBegin))
+	mux.Handle("POST /api/me/passkeys/finish", a(s.handlePasskeyFinish))
+	mux.Handle("DELETE /api/me/passkeys/{id}", a(s.handlePasskeyDelete))
 	mux.Handle("GET /api/me/alerts", a(s.handleAlertsGet))
 	mux.Handle("PUT /api/me/alerts", a(s.handleAlertsSet))
 	mux.Handle("POST /api/me/alerts/test", a(s.handleAlertsTest))
@@ -176,6 +184,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/backups", ad(s.handleBackupNow))
 	mux.Handle("GET /api/admin/backups/{name}/download", ad(s.handleBackupDownload))
 	mux.Handle("POST /api/admin/backups/{name}/check", ad(s.handleBackupCheck))
+	mux.Handle("GET /api/admin/offsite", ad(s.handleOffsiteGet))
+	mux.Handle("PUT /api/admin/offsite", ad(s.handleOffsiteSet))
+	mux.Handle("POST /api/admin/offsite/test", ad(s.handleOffsiteTest))
+	mux.Handle("POST /api/admin/offsite/run", ad(s.handleOffsiteRun))
 	mux.Handle("GET /api/admin/remote-check", ad(s.handleRemoteCheck))
 	mux.Handle("GET /api/admin/speedtest", ad(s.handleSpeedDown))
 	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))
