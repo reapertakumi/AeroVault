@@ -910,3 +910,14 @@ body.dropping .drop-card, body.dropping #sp-list { border-color: var(--accent); 
 .sp-viewer img { max-width: 96vw; max-height: 92vh; object-fit: contain; }
 .sp-viewer .icon-btn { position: absolute; top: 12px; right: 12px; color: #fff; }
 .os-grid { gap: 0 12px; }
+
+/* bulk rename */
+#bulk-rename { width: min(620px, calc(100vw - 24px)); }
+#br-mode { margin-bottom: 6px; }
+.br-preview { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); padding: 6px 10px; font-size: 13px; }
+.br-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; min-width: 0; }
+.br-row > span, .br-row > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.br-row > b { font-weight: 550; color: var(--accent); }
+.br-row.same > b { color: var(--muted); font-weight: 400; }
+.br-row .ic { width: 14px; height: 14px; color: var(--faint); flex: none; }
+#drive-card .chip select { padding-left: 4px; }

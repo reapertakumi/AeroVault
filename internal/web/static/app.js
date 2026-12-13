@@ -490,6 +490,8 @@
       { icon: 'share-2', label: 'Share…', run: () => openShare(p, f.isDir) },
       '-',
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
+      selected.size > 1 && selected.has(p) && { icon: 'text-cursor-input', label: `Rename ${selected.size} items…`, run: () => openBulkRename([...selected]) },
+      !f.isDir && ext(f.name) === 'zip' && { icon: 'package', label: 'Extract here', run: () => unzipItem(p) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
       !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
       !f.isDir && phoneMenu(f, p),
@@ -554,6 +556,7 @@
   $('sel-clear').onclick = () => { selected.clear(); refreshSel(); };
   $('sel-delete').onclick = () => deletePaths([...selected]);
   $('sel-move').onclick = () => pickAndMove([...selected]);
+  $('sel-rename').onclick = () => openBulkRename([...selected]);
   $('sel-download').onclick = () => {
     const list = [...selected];
     if (list.length === 1) {
@@ -609,6 +612,106 @@
       return join(parent(p), v.to.trim());
     } catch (e) { toast(e.message, true); return false; }
   }
+
+  // ---------- extract a zip on the Pi ----------
+  async function unzipItem(p) {
+    toast('Extracting ' + base(p) + '…');
+    try {
+      const d = await api('POST', '/api/files/unzip', { path: p });
+      toast(`Extracted ${d.files} file${d.files === 1 ? '' : 's'} into ${base(d.folder)}` + (d.skipped ? ` (${d.skipped} unsafe or junk entr${d.skipped === 1 ? 'y' : 'ies'} skipped)` : ''), false,
+        { label: 'Open', run: () => { location.hash = filesHash(d.folder); } });
+      refreshCurrent(); loadMe().catch(() => {});
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- bulk rename ----------
+  let brPaths = [], brMode = 'replace';
+  function splitExt(name) { const i = name.lastIndexOf('.'); return i > 0 ? [name.slice(0, i), name.slice(i)] : [name, '']; }
+  function brNames() {
+    const withExt = $('br-ext').checked;
+    const start = Math.max(0, parseInt($('br-start').value, 10) || 0);
+    const width = String(start + brPaths.length - 1).length;
+    let re = null;
+    if (brMode === 'replace' && $('br-find').value) {
+      try { re = $('br-regex').checked ? new RegExp($('br-find').value, 'g') : null; }
+      catch (e) { throw new Error('That expression is not valid: ' + e.message); }
+    }
+    return brPaths.map((p, i) => {
+      const name = base(p);
+      let [stem, ex] = withExt ? [name, ''] : splitExt(name);
+      if (brMode === 'replace') {
+        const f = $('br-find').value;
+        if (f) stem = re ? stem.replace(re, $('br-with').value) : stem.split(f).join($('br-with').value);
+      } else if (brMode === 'number') {
+        stem = $('br-pattern').value.replace(/\{n\}/g, String(start + i).padStart(width, '0'));
+        if (!/\{n\}/.test($('br-pattern').value)) stem += ' ' + String(start + i).padStart(width, '0');
+      } else {
+        const c = $('br-case').value;
+        stem = c === 'lower' ? stem.toLowerCase() : c === 'upper' ? stem.toUpperCase() : stem.toLowerCase().replace(/(^|[\s_\-(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+        if (withExt) { const [a, b] = splitExt(stem); stem = a + b.toLowerCase(); }
+      }
+      return stem.trim() + ex;
+    });
+  }
+  function brPreview() {
+    $('br-err').textContent = '';
+    for (const id of ['replace', 'number', 'case']) $('br-' + id + '-f').classList.toggle('hidden', brMode !== id);
+    $('br-regex-f').classList.toggle('hidden', brMode !== 'replace');
+    $('br-mode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === brMode));
+    let names;
+    try { names = brNames(); } catch (e) { $('br-err').textContent = e.message; $('br-go').disabled = true; return; }
+    const seen = new Set();
+    let changes = 0, bad = '';
+    const rows = brPaths.map((p, i) => {
+      const from = base(p), to = names[i];
+      const key = parent(p) + '/' + to.toLowerCase();
+      if (!to || /[\/\\]/.test(to) || to === '.' || to === '..') bad = bad || `“${to || '(empty)'}” is not a valid name`;
+      else if (seen.has(key)) bad = bad || `Two items would be called “${to}”`;
+      seen.add(key);
+      if (to !== from) changes++;
+      return el('div', { class: 'br-row' + (to === from ? ' same' : '') }, el('span', {}, from), icon('chevron-right'), el('b', {}, to));
+    });
+    $('br-preview').replaceChildren(...rows.slice(0, 200), rows.length > 200 ? el('div', { class: 'muted small' }, `…and ${rows.length - 200} more`) : '');
+    $('br-err').textContent = bad;
+    $('br-go').disabled = !!bad || !changes;
+    $('br-go').textContent = changes ? `Rename ${changes}` : 'Rename';
+  }
+  function openBulkRename(paths) {
+    brPaths = paths.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    $('br-title').textContent = `Rename ${paths.length} items`;
+    $('br-find').value = ''; $('br-with').value = '';
+    brMode = 'replace';
+    brPreview();
+    $('bulk-rename').showModal();
+    $('br-find').focus();
+  }
+  $('br-mode').querySelectorAll('button').forEach((b) => { b.onclick = () => { brMode = b.dataset.v; brPreview(); }; });
+  for (const id of ['br-find', 'br-with', 'br-pattern', 'br-start']) $(id).addEventListener('input', brPreview);
+  for (const id of ['br-regex', 'br-ext', 'br-case']) $(id).addEventListener('change', brPreview);
+  $('br-go').onclick = async () => {
+    let names;
+    try { names = brNames(); } catch { return; }
+    const moves = brPaths.map((p, i) => [p, join(parent(p), names[i])]).filter(([a, b]) => a !== b);
+    // two steps through temporary names, so swapping names (a→b, b→a) works
+    const sources = new Set(moves.map(([a]) => a.toLowerCase()));
+    const swap = moves.some(([, b]) => sources.has(b.toLowerCase()));
+    const tmp = moves.map(([a]) => swap ? join(parent(a), '.av-rename-' + Math.random().toString(36).slice(2) + '-' + base(a).slice(0, 40)) : a);
+    $('br-go').disabled = true;
+    let done = 0;
+    try {
+      if (swap) for (let i = 0; i < moves.length; i++) await api('POST', '/api/files/move', { from: moves[i][0], to: tmp[i] });
+      for (let i = 0; i < moves.length; i++) { await api('POST', '/api/files/move', { from: tmp[i], to: moves[i][1] }); done++; }
+      $('bulk-rename').close();
+      toast(`Renamed ${done} item${done === 1 ? '' : 's'}`);
+    } catch (e) {
+      $('br-err').textContent = e.message + (done ? ` (${done} renamed)` : '');
+      // put back what is still on a temporary name
+      if (swap) for (let i = done; i < moves.length; i++) await api('POST', '/api/files/move', { from: tmp[i], to: moves[i][0] }).catch(() => {});
+    }
+    selected.clear();
+    refreshSel();
+    refreshCurrent();
+  };
 
   // Deleting moves things to the trash; the toast offers Undo.
   async function deletePaths(paths) {
@@ -1749,6 +1852,46 @@
     $('dav-rclone').textContent = rc + '\n\nrclone ls aerovault:';
     $('dav-copy').onclick = () => copy(url);
     $('rclone-copy').onclick = () => copy(rc);
+    const letters = 'VWXYZRSTUPQ'.split('');
+    if (!$('drive-letter').options.length) $('drive-letter').replaceChildren(...letters.map((l) => el('option', { value: l }, l + ':')));
+    $('drive-dl').onclick = () => downloadDriveScript(secure ? url : (httpsURL || url), (secure || httpsURL) && meInfo.httpsSelfSigned);
+  }
+  async function downloadDriveScript(url, selfSigned) {
+    let pw;
+    try {
+      const d = await api('POST', '/api/me/app-passwords', { name: 'Windows drive (' + new Date().toLocaleDateString() + ')' });
+      pw = d.password;
+    } catch (e) { return toast(e.message, true); }
+    const L = $('drive-letter').value;
+    const flags = '--vfs-cache-mode full --vfs-cache-max-size 20G --vfs-cache-max-age 720h --dir-cache-time 30s --network-mode --volname AeroVault' + (selfSigned ? ' --no-check-certificate' : '');
+    const lines = [
+      '@echo off',
+      'setlocal',
+      'title AeroVault drive set-up',
+      'echo Setting up drive ' + L + ': for AeroVault (' + url + ')',
+      'echo.',
+      'echo Installing rclone and WinFsp. Windows may ask for permission...',
+      'winget install -e --id Rclone.Rclone --accept-source-agreements --accept-package-agreements --silent',
+      'winget install -e --id WinFsp.WinFsp --accept-source-agreements --accept-package-agreements --silent',
+      'set "RC=%LOCALAPPDATA%\\Microsoft\\WinGet\\Links\\rclone.exe"',
+      'if not exist "%RC%" for /f "delims=" %%i in (\'where rclone 2^>nul\') do set "RC=%%i"',
+      'if not exist "%RC%" (echo rclone was not found. Install it from rclone.org and run this file again. & pause & exit /b 1)',
+      '"%RC%" config create aerovault webdav url=' + url + ' vendor=other user=' + me.username + ' pass=' + pw + ' --obscure >nul',
+      'if errorlevel 1 (echo Could not save the connection. & pause & exit /b 1)',
+      '"%RC%" lsd aerovault: ' + (selfSigned ? '--no-check-certificate ' : '') + '>nul 2>&1',
+      'if errorlevel 1 (echo Could not reach AeroVault at ' + url + '. Check that this PC is on the same network, then run this file again. & pause & exit /b 1)',
+      'set "VBS=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AeroVault drive.vbs"',
+      '> "%VBS%" echo CreateObject("WScript.Shell").Run """%RC%"" mount aerovault: ' + L + ': ' + flags + '", 0, False',
+      'start "" wscript "%VBS%"',
+      'echo.',
+      'echo Done. Your files appear as drive ' + L + ': in a few seconds, and again at every sign-in.',
+      'pause',
+    ];
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'application/octet-stream' });
+    const a = el('a', { href: URL.createObjectURL(blob), download: 'AeroVault-drive.cmd' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('Downloaded. It holds a new app password for this PC, so keep it to yourself.');
   }
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); toast('Copied'); }

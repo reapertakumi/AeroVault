@@ -159,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/files/mkdir", a(s.handleMkdir))
 	mux.Handle("POST /api/files/move", a(s.handleMove))
 	mux.Handle("POST /api/files/delete", a(s.handleDelete))
+	mux.Handle("POST /api/files/unzip", a(s.handleUnzip))
 	mux.Handle("GET /api/thumb", a(s.handleThumb))
 	mux.Handle("POST /api/thumb", a(s.handlePoster))
 	mux.Handle("GET /api/media", a(s.handleMedia))

@@ -186,6 +186,15 @@
             </ol>
           </div>
         </div>
+        <div class="card" id="drive-card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Use as a drive on Windows</h3></div>
+          <p class="muted small">The smoothest way to work with your vault from a PC: a real drive letter that opens files instantly, keeps recently used files on the PC, uploads in the background and reconnects on its own. It uses the free tools rclone and WinFsp. The set-up file installs them (Windows asks to allow WinFsp once), creates an app password just for this PC, and connects the drive at every sign-in.</p>
+          <div class="btnrow">
+            <label class="chip"><span class="muted">Drive letter</span><select id="drive-letter"></select></label>
+            <button class="btn primary" id="drive-dl"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Download set-up file</button>
+          </div>
+          <p class="muted small">Run the downloaded <code>AeroVault-drive.cmd</code> by double-clicking it. To remove the drive later, delete <b>AeroVault drive</b> from your Startup folder (Win+R → <code>shell:startup</code>) and the app password in Settings.</p>
+        </div>
         <div class="dav-grid">
           <div class="card">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-monitor"/></svg>Windows</h3>
@@ -438,6 +447,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   <span id="sel-count"></span>
   <button class="icon-btn" id="sel-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></button>
   <button class="icon-btn" id="sel-move" title="Move"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg></button>
+  <button class="icon-btn" id="sel-rename" title="Rename all"><svg class="ic"><use href="/assets/icons.svg#i-text-cursor-input"/></svg></button>
   <button class="icon-btn danger" id="sel-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
   <span class="divider"></span>
   <button class="icon-btn" id="sel-clear" title="Clear selection"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
@@ -552,6 +562,38 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
     <div class="btns">
       <button value="cancel" class="btn" formnovalidate>Cancel</button>
       <button value="ok" class="btn primary" id="modal-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bulk-rename">
+  <form method="dialog">
+    <h3 id="br-title">Rename</h3>
+    <div class="seg wide" id="br-mode">
+      <button type="button" data-v="replace">Find &amp; replace</button>
+      <button type="button" data-v="number">Name + number</button>
+      <button type="button" data-v="case">Change case</button>
+    </div>
+    <div id="br-replace-f" class="fields2">
+      <label class="field"><span>Find</span><input id="br-find" spellcheck="false"></label>
+      <label class="field"><span>Replace with</span><input id="br-with" spellcheck="false"></label>
+    </div>
+    <label class="check" id="br-regex-f"><input type="checkbox" id="br-regex"> Regular expression ($1 for groups)</label>
+    <div id="br-number-f" class="fields2 hidden">
+      <label class="field"><span>New name ({n} is the number)</span><input id="br-pattern" value="Photo {n}" spellcheck="false"></label>
+      <label class="field"><span>Start at</span><input id="br-start" type="number" min="0" value="1" inputmode="numeric"></label>
+    </div>
+    <div id="br-case-f" class="hidden">
+      <label class="field"><span>Case</span><select id="br-case"><option value="lower">lowercase</option><option value="upper">UPPERCASE</option><option value="title">Title Case</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="br-ext"> Change the extension too</label>
+    <span class="sub">Preview</span>
+    <div id="br-preview" class="br-preview"></div>
+    <p class="error" id="br-err"></p>
+    <div class="btns">
+      <div class="spacer"></div>
+      <button value="cancel" class="btn">Cancel</button>
+      <button type="button" class="btn primary" id="br-go">Rename</button>
     </div>
   </form>
 </dialog>
