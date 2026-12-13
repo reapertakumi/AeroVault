@@ -4,6 +4,11 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 
 - **Home screen**: your starred files and folders, the newest photos and videos, and the files you added or changed most recently
 - Dark, visual web UI: thumbnail grid or list view, real file/folder icons, drag-and-drop upload (files and whole folders; big folders start uploading while they are still being read, with a cancel button per file and Cancel all), drag items onto folders to move them, multi-select
+- **Share links** for files and folders (password, expiry, download limit, uploads allowed), **file requests** where others can only drop files in, and **sharing with other users**; see everything under *Shared*
+- **Photo albums** and a **photo map** of where your photos were taken (from the camera's GPS; map pictures from OpenStreetMap)
+- **Activity** log: uploads, changes, moves, deletes and shares, from the web, WebDAV and the apps
+- **Passkeys** (fingerprint, face, phone) as well as passwords, **sign-in alerts** to your phone through [ntfy](https://ntfy.sh), and a **ransomware guard** that stops a WebDAV device deleting or overwriting hundreds of files
+- **Extract here** for zip files, **bulk rename** with preview, paste (Ctrl+V) to upload, and a one-click script to **use AeroVault as a Windows drive**
 - **Photos & videos** timeline grouped by month, a full-screen viewer (swipe/arrow keys) for photos, videos, audio, PDFs and text files; zoom photos with the mouse wheel, pinch, double-click or +/−, and drag to look around
 - Thumbnails made on the Pi in pure Go (EXIF rotation, memory-capped so big phone photos can't exhaust RAM), made in the background right after each upload so folders show pictures at once; video posters are taken from the file by your browser while it uploads
 - Fast uploads: photos and other files up to 16 MB go in a single request, bigger files in parallel 16 MB chunks; several files at once, automatic retry, and if the connection drops (Wi-Fi out of reach) uploads wait and carry on by themselves; original file dates kept
@@ -22,7 +27,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
 - **Search** across all folders: every word must match in any order, accents and capitals ignored, matches in folder names count; filter by type, date, size and folder. It also looks **inside files** (text, Markdown, CSV, code, Word, Excel, PowerPoint, OpenDocument) using a full-text index kept up to date in the background, so it stays fast with thousands of documents
-- Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, optional rclone push to S3/B2/Drive. Every backup is **test-restored** automatically
+- Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, an **encrypted off-site copy** to any S3-compatible storage, optional rclone push to S3/B2/Drive. Every backup is **test-restored** automatically
 - **Access from outside** safely with Tailscale or Cloudflare Tunnel (ready-made in `docker-compose.yml`), and a built-in check with speed test to confirm it works from your phone
 - About 15 MB image, about 20–30 MB RAM idle
 
@@ -80,6 +85,7 @@ Never forward ports 8080/9999 on your router. To reach AeroVault from outside, s
 docker compose exec aerovault /aerovault create-admin alice 'a-long-password'
 docker compose exec aerovault /aerovault reset-password alice 'new-password'
 docker compose exec aerovault /aerovault backup
+docker compose exec aerovault /aerovault offsite-restore /data/restore   # see Encrypted off-site copy
 docker compose exec aerovault /aerovault version
 docker compose exec aerovault /aerovault bench    # how fast this Pi makes photo thumbnails
 ```
@@ -132,6 +138,9 @@ Download **[AeroVault.apk](https://github.com/reapertakumi/AeroVault/releases/do
 
 - Type the address you use in the browser (for example `http://192.168.1.10:8080`). For the Pi's own HTTPS certificate the app shows its fingerprint and asks once whether to trust it; after that it only accepts that certificate.
 - It is the same AeroVault as in the browser, plus **Phone backup** in the menu: your camera photos and videos are uploaded automatically to `Camera/<year>/<month>`, with their original date and location. Choose all photos already on the phone or only new ones, include videos or not, and whether to upload only on Wi-Fi or while charging.
+- **Photo folders**: choose which of the phone's photo folders are backed up (Camera, Screenshots, WhatsApp...). Folders other than the camera go to `Camera/<folder>/<year>/<month>`.
+- **Other folders**: add any folder of the phone (Documents, Download...); its files go to `Phone/<folder>` with the folders inside, and a file you change is uploaded again and replaces the old copy.
+- **Widget**: add *Photo backup* to the home screen to see how the backup is doing, with a *Back up now* button.
 - New photos go up shortly after you take them. When the phone cannot reach AeroVault (away from home, Pi off) they wait, and go up by themselves once it can. Photos already uploaded are recognised, so reinstalling the app does not upload everything twice.
 - **Share → AeroVault**: in any app (Gallery, Files, WhatsApp, a browser) choose *Share → AeroVault*, pick the folder (`/From phone` at first) and the files go up, now or as soon as AeroVault can be reached. Shared text is saved as a `.txt` file.
 - **Keep on this phone**: in a file's menu, *Keep on this phone* downloads it so it opens without a connection (menu → *On this phone*, or the button on the "can't reach" screen). Kept files are updated when they change on AeroVault.
@@ -203,6 +212,20 @@ Files that haven't changed since the previous snapshot are **hard links**, so ea
 - **Scheduled:** daily at `AV_BACKUP_TIME`, keeping the last `AV_BACKUP_KEEP`
 - **Manual:** Admin → Backups → *Backup now*. Any snapshot can be downloaded as `.tar.zst`.
 - **Remote (off-site):** put an `rclone.conf` with a remote called `remote` into `./rclone/`, then run `docker compose --profile remote up -d`. Every 6 hours the newest snapshot is mirrored to `remote:aerovault-backups/current`. Files changed or deleted since the last sync are kept under `history/`.
+
+### Encrypted off-site copy
+
+Admin → *Off-site copy*: give an S3-compatible bucket (Backblaze B2, Wasabi, Cloudflare R2, AWS, MinIO...) and a passphrase. After each backup the snapshot is copied there, **encrypted on the Pi** (XChaCha20-Poly1305, key derived from the passphrase with Argon2id), so the storage provider cannot read your files or their names. Only files that changed are sent. Keep the passphrase somewhere safe: without it the copy cannot be read.
+
+To restore on a new Pi (the old database is gone, so give the settings as variables):
+
+```bash
+docker compose run --rm -e AV_OFFSITE_ENDPOINT=https://s3.eu-central-003.backblazeb2.com \
+  -e AV_OFFSITE_BUCKET=my-bucket -e AV_OFFSITE_ACCESS_KEY=... -e AV_OFFSITE_SECRET_KEY=... \
+  -e AV_OFFSITE_PASSPHRASE='...' aerovault offsite-restore /data/restore
+```
+
+Then stop AeroVault and move `restore/aerovault.db` and `restore/files` into the data folder (as in *Restore* below). `AV_OFFSITE_REGION` and `AV_OFFSITE_PREFIX` are there if your setup uses them.
 
 ### Restore check
 

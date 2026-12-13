@@ -6,12 +6,29 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ## [Unreleased]
 
+### Pi server and web app
+- **Share links**: share a file or folder with a link, with an optional password, expiry date and download limit; folder links can let visitors upload too. **File requests**: a link where others can only drop files into one of your folders. **Share with other users** of your AeroVault, read-only or with editing. Everything you shared or got is under *Shared*, with view and download counts
+- **Photo albums**: put photos from any folder into albums (*Add to album…*), without copying them. **Photo map**: photos with a location (from the camera's GPS) shown on a map, grouped when they are close
+- **Activity**: a log of what happened to your files (uploads, changes, moves, deletes, shares), from the web, WebDAV and the apps, with filters
+- **Passkeys**: sign in with your fingerprint, face or phone instead of a password (needs HTTPS or localhost)
+- **Sign-in alerts** to your phone through ntfy: a sign-in from a new device, repeated failed passwords, a share opened, the ransomware guard
+- **Ransomware guard**: when one WebDAV device or app deletes or overwrites hundreds of files within minutes, it is stopped until you let it go on, and you get an alert
+- **Encrypted off-site copy**: each backup is also copied, encrypted on the Pi, to any S3-compatible storage (Backblaze B2, Wasabi, Cloudflare R2, MinIO...). Only changed files are sent, and `aerovault offsite-restore` gets everything back on a new Pi
+- **Extract here** for zip files (safe against zip bombs and paths that escape the folder) and **bulk rename** (find and replace, regular expressions, numbering, upper/lower case, with a preview)
+- **Use as a drive on Windows**: one downloadable script that sets AeroVault up as a drive letter with rclone, cached and fast, started with Windows
+- Paste files or screenshots (Ctrl+V) to upload them into the open folder
+- Faster: the web app's files are sent compressed and cached by the browser, very big folders load in pages, and WebDAV listings are lighter
 - **Uploads are checked**: when everything is uploaded, each file is compared with the original on your computer (size and content hash). Missing, cut-short or changed files are listed with *Upload again*
 - **Check against my computer** (right-click a folder, or an empty spot): compares a folder on AeroVault with the same folder on your computer and shows what is missing, damaged, newer here or newer on AeroVault, with one button to upload what is missing or changed
 - **Right-click on an empty spot** of a folder: new folder, Markdown note or text file, upload, refresh, select all, list/grid
 - Upload folder opens the folder directly in Chrome and Edge and starts uploading while it is still being read; elsewhere the panel says it is reading the folder. The Upload button spins while the file window is open, so it can't be started twice
 - Replacing files that are already there is much faster: each file is sent once (it used to be sent, refused, then sent again)
 - Enter creates the folder or file in *New folder* and the other small dialogs; menus close when you click anywhere else
+
+### Android app
+- **Choose which photo folders to back up** (Camera, Screenshots, WhatsApp, Downloads...), not only the camera. Other folders go to `Camera/<folder>/<year>/<month>`
+- **Back up any folder of the phone** (Documents, Download...) picked with Android's folder picker; its files go to `Phone/<folder>`, and a file you change is uploaded again
+- **Home-screen widget** with the backup status and a *Back up now* button
 
 ## [1.0.0] - 2026-12-08
 
