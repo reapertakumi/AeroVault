@@ -59,26 +59,31 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	serveFile(w, r, abs, r.URL.Query().Get("download") == "1")
+}
+
+// serveFile sends a file inline or as a download, with Range support.
+// HTML and SVG are never shown inline on our origin.
+func serveFile(w http.ResponseWriter, r *http.Request, abs string, download bool) bool {
 	f, err := os.Open(abs)
 	if err != nil {
 		fileErr(w, err)
-		return
+		return false
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || fi.IsDir() {
 		jsonErr(w, http.StatusBadRequest, "not a file")
-		return
+		return false
 	}
 	kind := "inline"
-	if r.URL.Query().Get("download") == "1" {
+	if download {
 		kind = "attachment"
 	}
 	ctype := mime.TypeByExtension(filepath.Ext(fi.Name()))
 	if ctype == "" {
 		ctype = "application/octet-stream"
 	}
-	// Never render user HTML/SVG inline on our origin.
 	if kind == "inline" && (ctype == "text/html; charset=utf-8" || ctype == "image/svg+xml" || path.Ext(fi.Name()) == ".html" || path.Ext(fi.Name()) == ".htm") {
 		ctype = "text/plain; charset=utf-8"
 	}
@@ -87,6 +92,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("X-AV-Version", fileVersion(fi))     // the editor sends it back on save
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range + resume + ETag-ish via Last-Modified
+	return true
 }
 
 // fileVersion tells two states of a file apart: its modification time to the
@@ -223,6 +229,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 			}
 			if c, err := files.CleanRel(p); err == nil {
 				s.Styles.Delete(u.ID, c)
+				if s.Shares != nil {
+					s.Shares.Gone(u.ID, c)
+				}
 			}
 			s.act(r, "delete", p, "", 0)
 		}
@@ -283,6 +292,11 @@ func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
 		}
 		picks = []string{abs}
 	}
+	writeZip(w, r, name, picks)
+}
+
+// writeZip streams the picked files and folders as an uncompressed zip.
+func writeZip(w http.ResponseWriter, r *http.Request, name string, picks []string) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", contentDisposition("attachment", name+".zip"))
 	zw := zip.NewWriter(w)

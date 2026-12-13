@@ -135,6 +135,35 @@ var migrations = []string{
 		ip      TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX activity_user ON activity(user_id, id);`,
+	// v9: share links, file requests and folders shared with other users
+	`CREATE TABLE shares(
+		id            INTEGER PRIMARY KEY,
+		token         TEXT NOT NULL UNIQUE,
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		path          TEXT NOT NULL,
+		is_dir        INTEGER NOT NULL,
+		kind          TEXT NOT NULL,
+		to_user       INTEGER REFERENCES users(id) ON DELETE CASCADE,
+		can_write     INTEGER NOT NULL DEFAULT 0,
+		password_hash TEXT NOT NULL DEFAULT '',
+		expires_at    INTEGER NOT NULL DEFAULT 0,
+		max_downloads INTEGER NOT NULL DEFAULT 0,
+		downloads     INTEGER NOT NULL DEFAULT 0,
+		views         INTEGER NOT NULL DEFAULT 0,
+		uploads       INTEGER NOT NULL DEFAULT 0,
+		note          TEXT NOT NULL DEFAULT '',
+		created_at    INTEGER NOT NULL,
+		last_access   INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX shares_user ON shares(user_id);
+	CREATE INDEX shares_to ON shares(to_user);`,
+	// v10: push alerts (ntfy) and the ransomware guard's blocks
+	`CREATE TABLE alerts(
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		url     TEXT NOT NULL DEFAULT '',
+		events  TEXT NOT NULL DEFAULT 'login,fail,guard,share',
+		guard   INTEGER NOT NULL DEFAULT 1
+	);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

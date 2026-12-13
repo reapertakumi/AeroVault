@@ -34,6 +34,10 @@ type User struct {
 type Store struct {
 	db *sql.DB
 
+	// OnLogin, if set, is told about each sign-in attempt (for alerts).
+	// newDevice: a successful sign-in from a browser or app not seen before.
+	OnLogin func(userID int64, c Client, method string, ok, newDevice bool)
+
 	dummyOnce sync.Once
 	dummyHash string
 
@@ -106,6 +110,11 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 
 func (s *Store) GetUser(id int64) (*User, error) {
 	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users WHERE id=?`, id))
+}
+
+// UserByName finds a user by username.
+func (s *Store) UserByName(name string) (*User, error) {
+	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users WHERE username=?`, name))
 }
 
 func (s *Store) ListUsers() ([]User, error) {

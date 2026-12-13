@@ -160,5 +160,8 @@ func (s *Server) moveStyles(userID int64, from, to string) {
 	if err1 == nil && err2 == nil && path.Clean(f) != "/" {
 		s.Styles.Move(userID, f, t)
 		s.Versions.Move(userID, f, t)
+		if s.Shares != nil {
+			s.Shares.Move(userID, f, t)
+		}
 	}
 }

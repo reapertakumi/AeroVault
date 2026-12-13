@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1115">
+<meta name="robots" content="noindex, nofollow">
+<title>Shared with you · AeroVault</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+<script src="/assets/theme.js"></script>
+</head>
+<body class="share-page">
+<header class="share-top">
+  <span class="logo">Aero<span>Vault</span></span>
+  <div class="spacer"></div>
+  <a class="btn small hidden" id="sp-home" href="/#/shared">Back to my vault</a>
+</header>
+<main class="share-main">
+  <div id="sp-msg" class="empty hidden">
+    <svg class="ic xl"><use href="/assets/icons.svg#i-ban"/></svg>
+    <h3 id="sp-msg-title"></h3>
+    <p class="muted" id="sp-msg-text"></p>
+  </div>
+
+  <form id="sp-lock" class="login-card hidden" autocomplete="off">
+    <h3><svg class="ic"><use href="/assets/icons.svg#i-lock"/></svg> This link has a password</h3>
+    <label for="sp-pass">Password</label>
+    <input id="sp-pass" type="password" required autofocus>
+    <p class="error" id="sp-lock-err"></p>
+    <button class="btn primary" type="submit">Open</button>
+  </form>
+
+  <section id="sp-view" class="hidden">
+    <div class="headrow">
+      <div>
+        <nav class="crumbs" id="sp-crumbs"></nav>
+        <h1 id="sp-title"></h1>
+        <p class="muted small" id="sp-sub"></p>
+      </div>
+      <div class="spacer"></div>
+      <div class="btnrow" id="sp-actions">
+        <button class="btn hidden" id="sp-mkdir"><svg class="ic"><use href="/assets/icons.svg#i-folder-plus"/></svg>New folder</button>
+        <button class="btn hidden" id="sp-up"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg>Upload</button>
+        <a class="btn primary hidden" id="sp-zip"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Download all</a>
+      </div>
+    </div>
+    <p class="share-note hidden" id="sp-note"></p>
+    <div class="list" id="sp-list"></div>
+    <div class="empty hidden" id="sp-empty"><svg class="ic xl"><use href="/assets/icons.svg#i-folder-input"/></svg><h3>This folder is empty</h3></div>
+  </section>
+
+  <section id="sp-request" class="hidden">
+    <div class="drop-card" id="sp-drop">
+      <svg class="ic xl"><use href="/assets/icons.svg#i-inbox"/></svg>
+      <h1 id="sp-req-title"></h1>
+      <p class="muted" id="sp-req-sub"></p>
+      <p class="share-note hidden" id="sp-req-note"></p>
+      <button class="btn primary" id="sp-req-pick"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg>Choose files</button>
+      <p class="muted small">or drop them here. Files are only added, never replaced, and you cannot see what others sent.</p>
+    </div>
+    <div class="list" id="sp-sent"></div>
+  </section>
+  <input type="file" id="sp-files" multiple hidden>
+</main>
+
+<div id="sp-viewer" class="sp-viewer hidden">
+  <button class="icon-btn" id="sp-v-close" title="Close"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
+  <img id="sp-v-img" alt="">
+</div>
+<div id="toasts"></div>
+<script src="/assets/share.js"></script>
+</body>
+</html>

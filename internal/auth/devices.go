@@ -138,6 +138,15 @@ func (s *Store) RecordLogin(userID int64, c Client, method string, ok bool, deta
 	if userID == 0 {
 		return
 	}
+	if s.OnLogin != nil {
+		newDevice := false
+		if ok {
+			var n int
+			s.db.QueryRow(`SELECT COUNT(*) FROM login_events WHERE user_id=? AND ok=1 AND user_agent=?`, userID, clip(c.UserAgent, 400)).Scan(&n)
+			newDevice = n == 0
+		}
+		go s.OnLogin(userID, c, method, ok, newDevice)
+	}
 	s.db.Exec(`INSERT INTO login_events(user_id,at,ip,user_agent,method,ok,detail) VALUES(?,?,?,?,?,?,?)`,
 		userID, time.Now().Unix(), c.IP, clip(c.UserAgent, 400), method, ok, detail)
 	s.db.Exec(`DELETE FROM login_events WHERE user_id=? AND id<=(SELECT id FROM login_events WHERE user_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)`,

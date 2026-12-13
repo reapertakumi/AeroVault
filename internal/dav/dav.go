@@ -18,6 +18,7 @@ import (
 
 	"github.com/reapertakumi/aerovault/internal/auth"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/guard"
 )
 
 const Prefix = "/dav"
@@ -34,6 +35,10 @@ type Handler struct {
 	Written func(userID int64, rel, abs string)
 	// Activity, if set, is told about each change (for the activity log).
 	Activity func(userID int64, r *http.Request, action, path, to string, size int64)
+	// Guard, if set, stops a client that wrecks many files (ransomware).
+	Guard *guard.Guard
+	// Moved, if set, is told about each item moved or renamed.
+	Moved func(userID int64, from, to string)
 
 	mu    sync.Mutex
 	locks map[int64]webdav.LockSystem
@@ -87,6 +92,30 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut, http.MethodDelete, "MOVE", "COPY":
 		defer h.Files.InvalidateUsage(u.ID)
 	}
+	destructive := false // for the ransomware guard
+	if h.Guard != nil {
+		switch r.Method {
+		case http.MethodPut, http.MethodDelete, "MOVE", "COPY", "MKCOL", "PROPPATCH", "LOCK":
+			if h.Guard.Blocked(u.ID, ip, r.UserAgent()) {
+				http.Error(w, "AeroVault stopped this device from changing files because it deleted or overwrote a great many of them. If that was you, allow it again in Settings > Security.", http.StatusLocked)
+				return
+			}
+		}
+		switch r.Method {
+		case http.MethodDelete:
+			destructive = true
+		case http.MethodPut:
+			if abs, err := files.Resolve(root, strings.TrimPrefix(r.URL.Path, Prefix)); err == nil {
+				if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+					destructive = true
+				}
+			}
+		case "MOVE":
+			if d, err := url.Parse(r.Header.Get("Destination")); err == nil && path.Ext(d.Path) != path.Ext(r.URL.Path) && path.Ext(r.URL.Path) != "" {
+				destructive = true
+			}
+		}
+	}
 	fsys := vaultFS{Dir: webdav.Dir(root), trash: h.Trash, versions: h.Versions, userID: u.ID, root: root}
 
 	// Apps that save by writing a temp file and moving it over the original
@@ -112,6 +141,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}).ServeHTTP(sw, r)
+
+	if destructive && sw.status >= 200 && sw.status < 300 {
+		h.Guard.Note(u.ID, ip, r.UserAgent(), auth.DeviceName(r.UserAgent()))
+	}
 
 	if r.Method == http.MethodPut && h.Written != nil && (sw.status == http.StatusCreated || sw.status == http.StatusNoContent) {
 		rel := strings.TrimPrefix(r.URL.Path, Prefix)
@@ -156,6 +189,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				if h.Versions != nil {
 					h.Versions.Move(u.ID, from, to)
+				}
+				if h.Moved != nil {
+					h.Moved(u.ID, from, to)
 				}
 			}
 		}

@@ -15,12 +15,15 @@ import (
 	"time"
 
 	"github.com/reapertakumi/aerovault/internal/activity"
+	"github.com/reapertakumi/aerovault/internal/alerts"
 	"github.com/reapertakumi/aerovault/internal/auth"
 	"github.com/reapertakumi/aerovault/internal/backup"
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/dav"
 	"github.com/reapertakumi/aerovault/internal/files"
+	"github.com/reapertakumi/aerovault/internal/guard"
 	"github.com/reapertakumi/aerovault/internal/health"
+	"github.com/reapertakumi/aerovault/internal/shares"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
 )
@@ -49,6 +52,9 @@ type Server struct {
 	Release  string // like 1.0.0
 	Hashes   *files.Hashes
 	Activity *activity.Log
+	Shares   *shares.Store
+	Alerts   *alerts.Alerts
+	Guard    *guard.Guard
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -59,6 +65,12 @@ func userFrom(r *http.Request) *auth.User { return r.Context().Value(ctxKey{}).(
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if s.Guard != nil {
+		s.Guard.Tripped = s.guardTripped
+	}
+	if s.Alerts != nil {
+		s.Store.OnLogin = s.onLogin
+	}
 	static, _ := fs.Sub(staticFS, "static")
 	assets := newAssetStore(static)
 
@@ -66,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.page(assets, "index.html", true))
 	mux.HandleFunc("GET /login", s.page(assets, "login.html", false))
 	mux.Handle("GET /assets/", assets.handler())
+	mux.HandleFunc("GET /s/{token}", s.page(assets, "share.html", false))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
 	// Public auth API
@@ -75,6 +88,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/tls/cert", s.handleCert)
+
+	// Share links (anyone with the link; the handlers check access)
+	mux.HandleFunc("GET /api/s/{token}", s.handleShareMeta)
+	mux.HandleFunc("POST /api/s/{token}/unlock", s.handleShareUnlock)
+	mux.HandleFunc("GET /api/s/{token}/list", s.handleShareList)
+	mux.HandleFunc("GET /api/s/{token}/file", s.handleShareFile)
+	mux.HandleFunc("GET /api/s/{token}/thumb", s.handleShareThumb)
+	mux.HandleFunc("GET /api/s/{token}/zip", s.handleShareZip)
+	mux.HandleFunc("PUT /api/s/{token}/upload", s.handleShareUpload)
+	mux.HandleFunc("POST /api/s/{token}/mkdir", s.handleShareMkdir)
+	mux.HandleFunc("POST /api/s/{token}/delete", s.handleShareDelete)
 
 	// Authenticated API
 	a := func(h http.HandlerFunc) http.Handler { return s.requireUser(h) }
@@ -92,6 +116,17 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/me/app-passwords/{id}", a(s.handleAppPasswordDelete))
 	mux.Handle("GET /api/home", a(s.handleHome))
 	mux.Handle("GET /api/activity", a(s.handleActivity))
+	mux.Handle("GET /api/shares", a(s.handleSharesList))
+	mux.Handle("POST /api/shares", a(s.handleShareCreate))
+	mux.Handle("POST /api/shares/{id}", a(s.handleShareUpdate))
+	mux.Handle("DELETE /api/shares/{id}", a(s.handleShareRemove))
+	mux.Handle("GET /api/users/names", a(s.handleUserNames))
+	mux.Handle("GET /api/me/alerts", a(s.handleAlertsGet))
+	mux.Handle("PUT /api/me/alerts", a(s.handleAlertsSet))
+	mux.Handle("POST /api/me/alerts/test", a(s.handleAlertsTest))
+	mux.Handle("GET /api/me/guard", a(s.handleGuardGet))
+	mux.Handle("PUT /api/me/guard", a(s.handleGuardSet))
+	mux.Handle("POST /api/me/guard/release", a(s.handleGuardRelease))
 	mux.Handle("POST /api/star", a(s.handleStar))
 	mux.Handle("POST /api/folders/style", a(s.handleFolderStyle))
 	mux.Handle("GET /api/me/retention", a(s.handleRetention))
@@ -146,7 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))
 
 	// WebDAV (all methods)
-	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.written, Activity: s.davAct})
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.written, Activity: s.davAct, Guard: s.Guard, Moved: s.shareMoved})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	// Windows' WebDAV client probes the server root with OPTIONS before it
 	// talks to /dav/; answer like a DAV server so mapping a drive works.

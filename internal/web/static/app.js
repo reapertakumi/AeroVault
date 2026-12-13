@@ -256,7 +256,7 @@
   };
 
   // ---------- routing ----------
-  const VIEWS = ['home', 'files', 'search', 'photos', 'connect', 'trash', 'activity', 'storage', 'admin'];
+  const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'connect', 'trash', 'activity', 'storage', 'admin'];
   function route() {
     const h = location.hash || '#/home';
     closeSidebar();
@@ -274,6 +274,7 @@
     else if (h === '#/trash') { show('trash'); loadTrash(); }
     else if (h === '#/storage') { show('storage'); loadStorage(); }
     else if (h === '#/activity') { show('activity'); loadActivity(true); }
+    else if (h === '#/shared') { show('shared'); loadShared(); }
     else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadUpdate(false).then(renderUpdateCard); }
     else location.hash = '#/home';
   }
@@ -486,6 +487,7 @@
       editable(f) && { icon: 'square-pen', label: 'Edit', run: () => openEditor({ ...f, path: p }) },
       { icon: 'download', label: f.isDir ? 'Download as .zip' : 'Download', run: () => download(f, p) },
       { icon: f.starred ? 'star-off' : 'star', label: f.starred ? 'Unstar' : 'Star', run: () => setStar({ ...f, path: p }, !f.starred) },
+      { icon: 'share-2', label: 'Share…', run: () => openShare(p, f.isDir) },
       '-',
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
@@ -1364,6 +1366,7 @@
     renderAbout();
     if (!$('settings').open) $('settings').showModal();
     loadSecurity();
+    loadAlerts();
     try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
   }
 
@@ -3207,7 +3210,7 @@
     move: ['folder-input', 'Moved'], rename: ['pencil', 'Renamed'], copy: ['copy', 'Copied'],
     trash: ['trash-2', 'Deleted'], delete: ['trash', 'Deleted for good'], restore: ['undo-2', 'Restored'],
     purge: ['trash', 'Removed from trash'], 'empty-trash': ['trash', 'Emptied the trash'], 'version-restore': ['history', 'Restored an older version of'],
-    share: ['external-link', 'Shared'], unshare: ['ban', 'Stopped sharing'], 'share-open': ['eye', 'Share link opened:'],
+    share: ['share-2', 'Shared'], unshare: ['ban', 'Stopped sharing'], 'share-open': ['eye', 'Share link opened:'],
     'share-download': ['download', 'Downloaded through a share link:'], 'share-upload': ['upload', 'Received through a file request:'],
     unzip: ['archive', 'Extracted'], guard: ['shield-alert', 'Protection paused a device:'], 'guard-release': ['shield-check', 'Allowed again:'],
   };
@@ -3251,6 +3254,8 @@
       const e = g.items[0];
       let what;
       if (g.items.length > 1) what = el('span', {}, `${verb} ${g.items.length} ${g.action === 'mkdir' ? 'folders' : 'files'} in `, link(g.dir, true));
+      else if (e.to && e.to[0] === '@') what = el('span', {}, `${verb} `, link(e.path, g.action === 'mkdir'), g.action === 'share' ? ` with ${e.to.slice(1)}` : ` (by ${e.to.slice(1)})`);
+      else if (e.to === 'request') what = el('span', {}, 'Made a file request for ', link(e.path, true));
       else if (e.to) what = el('span', {}, `${verb} `, link(e.path), ' → ', link(e.to));
       else if (e.path) what = el('span', {}, `${verb} `, link(e.path, g.action === 'mkdir'));
       else what = el('span', {}, verb + (e.size && /purge|empty/.test(g.action) ? ` (${e.size} item${e.size > 1 ? 's' : ''})` : ''));
@@ -3263,6 +3268,135 @@
   $('act-action').onchange = () => loadActivity(true);
   $('act-all').onchange = () => loadActivity(true);
   $('act-more').onclick = () => loadActivity(false);
+
+  // ---------- sharing ----------
+  const shareURL = (t) => location.origin + '/s/' + t;
+  const KINDS = { link: 'Link', request: 'File request', user: 'Shared with' };
+  function shareSummary(sh) {
+    const bits = [];
+    if (sh.kind === 'user') bits.push((sh.canWrite ? 'can change' : 'view only'));
+    if (sh.hasPassword) bits.push('password');
+    if (sh.expiresAt) bits.push((sh.expired ? 'expired ' : 'until ') + new Date(sh.expiresAt * 1000).toLocaleDateString());
+    if (sh.maxDownloads) bits.push(`${sh.downloads}/${sh.maxDownloads} downloads`);
+    else if (sh.kind === 'link') bits.push(`${sh.views} view${sh.views === 1 ? '' : 's'}, ${sh.downloads} download${sh.downloads === 1 ? '' : 's'}`);
+    if (sh.kind === 'request') bits.push(`${sh.uploads} upload${sh.uploads === 1 ? '' : 's'}`);
+    if (sh.missing) bits.push('the item is gone');
+    return bits.join(' · ');
+  }
+  function shareRow(sh, onChange, showPath) {
+    const title = sh.kind === 'user' ? `Shared with ${sh.toName}` : KINDS[sh.kind];
+    const kids = [
+      el('div', { class: 'mini' }, icon(sh.kind === 'request' ? 'inbox' : sh.kind === 'user' ? 'users' : 'link')),
+      el('div', { class: 'grow' },
+        el('div', { class: 'name' }, showPath ? sh.path : title),
+        el('div', { class: 'path' }, (showPath ? title + ' · ' : '') + shareSummary(sh))),
+    ];
+    const acts = el('div', { class: 'acts on' });
+    if (sh.kind !== 'user') acts.append(el('button', { class: 'icon-btn', title: 'Copy link', onclick: () => copy(shareURL(sh.token)) }, icon('copy')));
+    if (showPath) acts.append(el('button', { class: 'icon-btn', title: 'Show in folder', onclick: () => { location.hash = filesHash(sh.isDir ? sh.path : parent(sh.path)); } }, icon('folder-input')));
+    acts.append(el('button', { class: 'icon-btn', title: 'Stop sharing', onclick: async () => {
+      try { await api('DELETE', '/api/shares/' + sh.id); toast('Stopped sharing'); onChange(); } catch (e) { toast(e.message, true); }
+    } }, icon('ban')));
+    return el('div', { class: 'row share-row' + (sh.expired || sh.missing ? ' dim' : '') }, ...kids, acts);
+  }
+  let shareFor = null;
+  async function openShare(p, isDir) {
+    shareFor = { path: p, isDir };
+    const d = $('share-dlg');
+    $('shd-title').textContent = 'Share “' + base(p) + '”';
+    $('shd-err').textContent = '';
+    for (const id of ['shd-pass', 'shd-exp', 'shd-note']) $(id).value = '';
+    $('shd-max').value = '0';
+    $('shd-write').checked = false;
+    $('shd-kind').querySelector('[value=request]').disabled = !isDir;
+    $('shd-kind').value = 'link';
+    shareKind();
+    if (!d.open) d.showModal();
+    drawShareExisting();
+    try {
+      const n = await api('GET', '/api/users/names');
+      $('shd-user').replaceChildren(...n.names.map((u) => el('option', { value: u }, u)));
+      $('shd-kind').querySelector('[value=user]').disabled = !n.names.length;
+    } catch { /* ignore */ }
+  }
+  async function drawShareExisting() {
+    let d;
+    try { d = await api('GET', '/api/shares'); } catch { return; }
+    const mine = d.owned.filter((sh) => sh.path === shareFor.path);
+    $('shd-existing').replaceChildren(...mine.map((sh) => shareRow(sh, drawShareExisting, false)));
+    $('shd-new-h').classList.toggle('hidden', !mine.length);
+  }
+  function shareKind() {
+    const k = $('shd-kind').value;
+    $('shd-user-f').classList.toggle('hidden', k !== 'user');
+    $('shd-link-f').classList.toggle('hidden', k === 'user');
+    $('shd-max-f').classList.toggle('hidden', k !== 'link');
+    $('shd-write').closest('label').classList.toggle('hidden', !shareFor || !shareFor.isDir);
+  }
+  $('shd-kind').onchange = shareKind;
+  $('shd-create').onclick = async () => {
+    const k = $('shd-kind').value;
+    const exp = $('shd-exp').value ? Math.floor(new Date($('shd-exp').value + 'T23:59:59').getTime() / 1000) : 0;
+    const body = { path: shareFor.path, kind: k, password: $('shd-pass').value, expiresAt: exp, maxDownloads: +$('shd-max').value || 0,
+      note: $('shd-note').value, toUser: $('shd-user').value, canWrite: $('shd-write').checked };
+    $('shd-create').disabled = true;
+    try {
+      const sh = await api('POST', '/api/shares', body);
+      if (k === 'user') toast(`Shared with ${body.toUser}. It shows up under Shared for them.`);
+      else { await copy(shareURL(sh.token)); toast('Link copied'); }
+      $('shd-pass').value = ''; $('shd-note').value = '';
+      drawShareExisting();
+      if (view === 'shared') loadShared();
+    } catch (e) { $('shd-err').textContent = e.message; }
+    finally { $('shd-create').disabled = false; }
+  };
+  async function loadShared() {
+    document.title = 'Shared · AeroVault';
+    let d;
+    try { d = await api('GET', '/api/shares'); } catch (e) { return toast(e.message, true); }
+    $('sh-in').replaceChildren(...d.withMe.map((sh) => el('div', { class: 'row share-row', onclick: (e) => { if (!e.target.closest('button')) location.href = '/s/' + sh.token; } },
+      el('div', { class: 'mini' }, icon(sh.isDir ? 'folder-input' : 'file-text')),
+      el('div', { class: 'grow' }, el('div', { class: 'name' }, base(sh.path) || 'Files'),
+        el('div', { class: 'path' }, `From ${sh.owner} · ${sh.canWrite ? 'you can change it' : 'view only'}`)),
+      el('div', { class: 'acts on' }, el('button', { class: 'icon-btn', title: 'Leave', onclick: async () => {
+        try { await api('DELETE', '/api/shares/' + sh.id); loadShared(); } catch (e) { toast(e.message, true); }
+      } }, icon('x'))))));
+    $('sh-in-empty').classList.toggle('hidden', d.withMe.length > 0);
+    $('sh-out').replaceChildren(...d.owned.map((sh) => shareRow(sh, loadShared, true)));
+    $('sh-out-empty').classList.toggle('hidden', d.owned.length > 0);
+  }
+
+  // ---------- alerts & protection (settings) ----------
+  async function loadAlerts() {
+    try {
+      const a = await api('GET', '/api/me/alerts');
+      $('al-url').value = a.url || '';
+      $('al-events').querySelectorAll('input').forEach((i) => { i.checked = a.events.includes(i.value); });
+    } catch { /* ignore */ }
+    try { drawGuard(await api('GET', '/api/me/guard')); } catch { /* ignore */ }
+  }
+  const alertBody = () => ({ url: $('al-url').value.trim(), events: [...$('al-events').querySelectorAll('input:checked')].map((i) => i.value) });
+  $('al-save').onclick = async () => {
+    try { await api('PUT', '/api/me/alerts', alertBody()); toast($('al-url').value.trim() ? 'Alerts saved' : 'Alerts turned off'); } catch (e) { toast(e.message, true); }
+  };
+  $('al-test').onclick = async () => {
+    try { await api('POST', '/api/me/alerts/test', { url: $('al-url').value.trim() }); toast('Test sent. Check your phone.'); } catch (e) { toast(e.message, true); }
+  };
+  function drawGuard(g) {
+    $('gd-on').checked = g.enabled;
+    $('gd-text').textContent = `If one WebDAV device or app deletes or overwrites ${g.threshold} files within ${g.minutes} minutes, AeroVault stops it from changing anything else, keeps the old copies in the trash and versions, and alerts you. The website and the phone app are never stopped.`;
+    $('gd-blocks').replaceChildren(...(g.blocks.length ? [
+      el('div', { class: 'gd-warn' }, icon('shield-alert'), el('div', { class: 'grow' },
+        el('b', {}, 'Stopped: '), g.blocks.map((b) => `${b.client} (${b.ip}) at ${new Date(b.at).toLocaleString()}`).join(', '),
+        el('div', { class: 'muted small' }, 'Check your files and the Activity page first. If it was you (a big sync or clean-up), allow it again.')),
+        el('button', { type: 'button', class: 'btn small', onclick: async () => {
+          try { drawGuard(await api('POST', '/api/me/guard/release')); toast('Allowed again'); } catch (e) { toast(e.message, true); }
+        } }, 'Allow again')),
+    ] : []));
+  }
+  $('gd-on').onchange = async () => {
+    try { drawGuard(await api('PUT', '/api/me/guard', { enabled: $('gd-on').checked })); } catch (e) { toast(e.message, true); }
+  };
 
   // ---------- phone app ----------
   // Inside the Android app, window.AeroVaultApp opens the native screens; in

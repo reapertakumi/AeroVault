@@ -873,3 +873,39 @@ pre.secret { font: 600 17px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .act-link { color: var(--text); font-weight: 500; text-decoration: none; }
 .act-link:hover { color: var(--accent); text-decoration: underline; }
 .btnrow.center { justify-content: center; }
+
+/* sharing */
+.row.share-row { display: flex; align-items: center; gap: 12px; grid-template-columns: none; cursor: default; }
+#sh-in .row.share-row { cursor: pointer; }
+.row.share-row .grow { flex: 1; min-width: 0; }
+.row .acts.on { opacity: 1; }
+.row.dim { opacity: .55; }
+#shd-existing:not(:empty) { margin: 6px 0 4px; }
+#share-dlg { width: min(560px, calc(100vw - 24px)); }
+#share-dlg select { text-overflow: ellipsis; }
+.al-events { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; }
+.gd-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin-top: 8px; border-radius: var(--r);
+  background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.gd-warn > .ic { color: var(--danger); flex: none; margin-top: 2px; }
+.gd-warn .grow { flex: 1; min-width: 0; font-size: 13px; }
+.list:empty { display: none; }
+
+/* public share page */
+.share-page { min-height: 100vh; }
+.share-top { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.share-top .logo { font-weight: 700; font-size: 18px; }
+.share-top .logo span { color: var(--accent); }
+.share-main { max-width: 960px; margin: 0 auto; padding: 24px 16px 60px; }
+.share-main .login-card { margin: 60px auto; display: flex; flex-direction: column; gap: 8px; }
+.share-main .login-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.share-note { padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 6px; white-space: pre-wrap; }
+.drop-card { text-align: center; padding: 48px 20px; border: 2px dashed var(--line-2); border-radius: var(--r-lg); margin-bottom: 16px; }
+.drop-card .ic.xl { color: var(--accent); }
+.drop-card h1 { font-size: 22px; margin: 8px 0 4px; }
+body.dropping .drop-card, body.dropping #sp-list { border-color: var(--accent); background: var(--accent-soft); }
+.share-row .bar { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
+.share-row .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.share-row.failed .path { color: var(--danger); }
+.sp-viewer { position: fixed; inset: 0; z-index: 80; background: rgba(5, 6, 9, .92); display: grid; place-items: center; }
+.sp-viewer img { max-width: 96vw; max-height: 92vh; object-fit: contain; }
+.sp-viewer .icon-btn { position: absolute; top: 12px; right: 12px; color: #fff; }
