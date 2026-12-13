@@ -23,8 +23,8 @@ import (
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
 	"github.com/reapertakumi/aerovault/internal/guard"
-	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/health"
+	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/shares"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 )
