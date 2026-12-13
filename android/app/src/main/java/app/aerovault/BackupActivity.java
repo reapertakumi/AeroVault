@@ -25,6 +25,7 @@ import java.util.List;
 /** Settings and status of the photo backup. */
 public class BackupActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static final int ASK = 7;
+    private static final int PICK_TREE = 8;
 
     private Switch enabled;
     private TextView status;
@@ -50,7 +51,16 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
         });
 
         bindSwitch(R.id.videos, "videos", Prefs.videos(this));
-        bindSwitch(R.id.camera, "camera", Prefs.cameraOnly(this));
+        findViewById(R.id.albums).setOnClickListener(v -> chooseAlbums());
+        findViewById(R.id.tree_add).setOnClickListener(v -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_TREE);
+            } catch (android.content.ActivityNotFoundException e) {
+                status.setText("This phone has no folder picker.");
+            }
+        });
+        findViewById(R.id.tree_remove).setOnClickListener(v -> removeTree());
+        showFolders();
         bindSwitch(R.id.wifi, "wifi", Prefs.wifiOnly(this));
         bindSwitch(R.id.charging, "charging", Prefs.charging(this));
 
@@ -81,6 +91,116 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
         ((TextView) findViewById(R.id.server)).setText("Connected to " + Prefs.server(this)
                 + "\n" + new DoneDb(this).count() + " photos and videos backed up from this phone · app " + BuildConfig.VERSION_NAME);
         findViewById(R.id.change).setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
+    }
+
+    /** The phone's photo folders, as now chosen (the old switch: the camera only, or all). */
+    private java.util.Set<String> chosen(List<Media.Album> all) {
+        java.util.Set<String> s = Prefs.albums(this);
+        if (s != null) return s;
+        s = new java.util.TreeSet<>();
+        for (Media.Album a : all) if (!Prefs.cameraOnly(this) || Media.camera(a.relPath)) s.add(a.relPath);
+        return s;
+    }
+
+    private void showFolders() {
+        java.util.Set<String> s = Prefs.albums(this);
+        String albums;
+        if (s == null) albums = Prefs.cameraOnly(this) ? "Camera only" : "All photo folders";
+        else if (s.isEmpty()) albums = "None";
+        else {
+            List<String> names = new ArrayList<>();
+            for (String p : s) names.add(Media.label(p));
+            albums = String.join(", ", names);
+        }
+        ((TextView) findViewById(R.id.albums_now)).setText(albums);
+        List<String> trees = new ArrayList<>();
+        for (String t : Prefs.trees(this)) trees.add(Folders.label(t));
+        ((TextView) findViewById(R.id.trees_now)).setText(trees.isEmpty() ? "None" : String.join(", ", trees));
+        findViewById(R.id.tree_remove).setVisibility(trees.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void chooseAlbums() {
+        if (!BackupWorker.canRead(this) && !BackupWorker.canReadSome(this)) {
+            requestPermissions(wanted(), ASK);
+            return;
+        }
+        List<Media.Album> all;
+        try {
+            all = Media.albums(this);
+        } catch (RuntimeException e) {
+            status.setText("Can't list the photo folders: " + e.getMessage());
+            return;
+        }
+        java.util.Set<String> now = chosen(all);
+        for (String p : now) { // chosen before but empty now: keep it listed
+            boolean found = false;
+            for (Media.Album a : all) found |= a.relPath.equals(p);
+            if (!found) {
+                Media.Album a = new Media.Album();
+                a.relPath = p;
+                a.name = Media.label(p);
+                all.add(a);
+            }
+        }
+        String[] labels = new String[all.size()];
+        boolean[] on = new boolean[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            Media.Album a = all.get(i);
+            labels[i] = a.name + "  (" + a.count + ")\n" + a.relPath;
+            on[i] = now.contains(a.relPath);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Photo folders to back up")
+                .setMultiChoiceItems(labels, on, (d, i, checked) -> on[i] = checked)
+                .setPositiveButton("Save", (d, w) -> {
+                    java.util.Set<String> s = new java.util.TreeSet<>();
+                    for (int i = 0; i < on.length; i++) if (on[i]) s.add(all.get(i).relPath);
+                    Prefs.albums(this, s);
+                    showFolders();
+                    if (Prefs.backupOn(this)) BackupScheduler.now(this);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void removeTree() {
+        List<String> trees = new ArrayList<>(Prefs.trees(this));
+        if (trees.isEmpty()) return;
+        String[] labels = new String[trees.size()];
+        for (int i = 0; i < trees.size(); i++) labels[i] = Folders.label(trees.get(i));
+        new AlertDialog.Builder(this)
+                .setTitle("Stop backing up which folder?")
+                .setItems(labels, (d, i) -> {
+                    String t = trees.get(i);
+                    java.util.Set<String> s = Prefs.trees(this);
+                    s.remove(t);
+                    Prefs.trees(this, s);
+                    try {
+                        getContentResolver().releasePersistableUriPermission(Uri.parse(t), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (SecurityException ignored) {
+                    }
+                    showFolders();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != PICK_TREE || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri tree = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) {
+            status.setText("Android did not allow reading that folder.");
+            return;
+        }
+        java.util.Set<String> s = Prefs.trees(this);
+        s.add(tree.toString());
+        Prefs.trees(this, s);
+        showFolders();
+        if (Prefs.backupOn(this)) BackupScheduler.now(this);
     }
 
     private void bindSwitch(int id, String key, boolean value) {

@@ -81,12 +81,14 @@ public class BackupWorker extends Worker {
     }
 
     private void run(Context c) throws Uploader.Offline, Uploader.Stop {
-        if (!canRead(c) && !canReadSome(c)) throw new Uploader.Stop("AeroVault may not read your photos. Open Photo backup in the app and allow it.");
+        if (!canRead(c) && !canReadSome(c) && Prefs.trees(c).isEmpty()) throw new Uploader.Stop("AeroVault may not read your photos. Open Photo backup in the app and allow it.");
         DoneDb done = new DoneDb(c);
         try {
-            List<Media.Item> all = Media.list(c);
+            List<Media.Item> all = canRead(c) || canReadSome(c) ? Media.list(c) : new java.util.ArrayList<>();
+            List<Folders.Item> files = Folders.list(c);
             int total = 0;
             for (Media.Item it : all) if (!done.has(it.key)) total++;
+            for (Folders.Item it : files) if (!done.has(it.key)) total++;
             if (total == 0) {
                 Prefs.status(c, "Up to date · checked " + time());
                 return;
@@ -104,6 +106,15 @@ public class BackupWorker extends Worker {
                 Prefs.status(c, "Backing up " + (n + 1) + " of " + total + ": " + it.name);
                 setForegroundAsync(info(it.name, n, total));
                 String path = upload(c, up, it);
+                if (path != null) done.add(it.key, path);
+                n++;
+            }
+            for (Folders.Item it : files) {
+                if (isStopped()) return;
+                if (done.has(it.key)) continue;
+                Prefs.status(c, "Backing up " + (n + 1) + " of " + total + ": " + it.name);
+                setForegroundAsync(info(it.name, n, total));
+                String path = Folders.upload(c, up, it);
                 if (path != null) done.add(it.key, path);
                 n++;
             }
@@ -136,6 +147,7 @@ public class BackupWorker extends Worker {
         cal.setTimeInMillis(it.taken);
         String folder = Prefs.folder(c).replaceAll("/+$", "");
         if (!folder.startsWith("/")) folder = "/" + folder;
+        if (!Media.camera(it.relPath)) folder += "/" + Uploader.safeName(Media.label(it.relPath));
         String dir = String.format("%s/%04d/%02d", folder, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1);
         Uri uri = original(c, it.uri);
         long size = length(c, uri, it.size);

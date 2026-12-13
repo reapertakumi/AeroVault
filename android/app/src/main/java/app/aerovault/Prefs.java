@@ -26,9 +26,33 @@ final class Prefs {
     /** Photos added before this (unix seconds) are not backed up. */
     static long since(Context c) { return get(c).getLong("since", 0); }
 
+    /**
+     * The phone's photo folders to back up (like DCIM/Camera/ or
+     * Pictures/Screenshots/). Null: not chosen yet, so the old "only the
+     * camera" switch decides.
+     */
+    static java.util.Set<String> albums(Context c) {
+        java.util.Set<String> s = get(c).getStringSet("albums", null);
+        return s == null ? null : new java.util.TreeSet<>(s);
+    }
+
+    static void albums(Context c, java.util.Set<String> s) {
+        get(c).edit().putStringSet("albums", new java.util.HashSet<>(s)).apply();
+    }
+
+    /** Other folders of the phone picked with Android's folder picker (tree URIs). */
+    static java.util.Set<String> trees(Context c) {
+        return new java.util.TreeSet<>(get(c).getStringSet("trees", java.util.Collections.emptySet()));
+    }
+
+    static void trees(Context c, java.util.Set<String> s) {
+        get(c).edit().putStringSet("trees", new java.util.HashSet<>(s)).apply();
+    }
+
     static String status(Context c) { return get(c).getString("status", ""); }
 
     static void status(Context c, String s) {
         get(c).edit().putString("status", s).putLong("statusAt", System.currentTimeMillis()).apply();
+        Widget.refresh(c);
     }
 }

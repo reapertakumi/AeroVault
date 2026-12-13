@@ -86,6 +86,19 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- home-screen widget: backup status and "Back up now" -->
+        <receiver
+            android:name=".Widget"
+            android:exported="true"
+            android:label="Photo backup">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
         <!-- WorkManager runs long backups as a foreground service of this type -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

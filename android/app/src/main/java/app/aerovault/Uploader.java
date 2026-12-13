@@ -90,9 +90,18 @@ final class Uploader {
      * becomes "name (2).ext". Returns the path on the server.
      */
     String upload(String dir, String fileName, long size, long mtime, Source src) throws Offline, Stop, IOException {
+        return upload(dir, fileName, size, mtime, src, false);
+    }
+
+    /** With replace, a file of the same name is replaced instead (a newer version of it). */
+    String upload(String dir, String fileName, long size, long mtime, Source src, boolean replace) throws Offline, Stop, IOException {
         Map<String, Long> there = listing(dir);
         String name = safeName(fileName);
         Long have = there.get(name.toLowerCase());
+        if (replace) {
+            if (have != null && have < 0) throw new IOException("a folder has this name");
+            have = null;
+        }
         if (have != null && have == size) return dir + "/" + name;
         int dot = name.lastIndexOf('.');
         String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
@@ -103,8 +112,8 @@ final class Uploader {
         }
         String path = dir + "/" + name;
         try {
-            if (size <= SMALL) putSmall(src, path, size, mtime);
-            else putChunked(src, path, size, mtime);
+            if (size <= SMALL) putSmall(src, path, size, mtime, replace);
+            else putChunked(src, path, size, mtime, replace);
         } catch (java.io.FileNotFoundException e) {
             throw e; // gone from the phone
         } catch (IOException e) {
@@ -120,8 +129,8 @@ final class Uploader {
         if (code >= 400) throw new IOException("HTTP " + code + " " + Net.read(con.getErrorStream()));
     }
 
-    private void putSmall(Source src, String path, long size, long mtime) throws IOException, Stop {
-        HttpURLConnection con = Net.open(c, "PUT", "/api/files/content?path=" + Net.enc(path) + "&overwrite=0&mtime=" + mtime);
+    private void putSmall(Source src, String path, long size, long mtime, boolean replace) throws IOException, Stop {
+        HttpURLConnection con = Net.open(c, "PUT", "/api/files/content?path=" + Net.enc(path) + "&overwrite=" + (replace ? 1 : 0) + "&mtime=" + mtime);
         try {
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type", "application/octet-stream");
@@ -137,11 +146,11 @@ final class Uploader {
         }
     }
 
-    private void putChunked(Source src, String path, long size, long mtime) throws IOException, Stop {
+    private void putChunked(Source src, String path, long size, long mtime, boolean replace) throws IOException, Stop {
         String id;
         long chunk;
         try {
-            JSONObject req = new JSONObject().put("path", path).put("size", size).put("overwrite", false);
+            JSONObject req = new JSONObject().put("path", path).put("size", size).put("overwrite", replace);
             Net.Resp r = Net.json(c, "POST", "/api/uploads", req.toString());
             if (r.code == 401) throw new Stop(SIGNED_OUT);
             if (r.code == 507) throw new Stop(FULL);
@@ -171,7 +180,7 @@ final class Uploader {
                     con.disconnect();
                 }
             }
-            Net.Resp r = Net.json(c, "POST", "/api/uploads/" + Net.enc(id) + "/finish?overwrite=0&mtime=" + mtime, null);
+            Net.Resp r = Net.json(c, "POST", "/api/uploads/" + Net.enc(id) + "/finish?overwrite=" + (replace ? 1 : 0) + "&mtime=" + mtime, null);
             if (!r.ok()) throw new IOException("HTTP " + r.code + " " + r.body);
             finished = true;
         } finally {

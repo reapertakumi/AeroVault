@@ -75,13 +75,66 @@
             android:text="Include videos"
             android:textColor="@color/text" />
 
-        <Switch
-            android:id="@+id/camera"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="Only the camera (skip screenshots, WhatsApp, downloads)"
-            android:textColor="@color/text" />
+            android:layout_marginTop="16dp"
+            android:text="Photo folders"
+            android:textColor="@color/text"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/albums_now"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/albums"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Choose photo folders" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Other folders"
+            android:textColor="@color/text"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/trees_now"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/tree_add"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Add a folder" />
+
+            <Button
+                android:id="@+id/tree_remove"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Remove…" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Any folder of the phone, like Documents or Download. Its files go to Phone/&lt;folder&gt; on AeroVault, and a file you change is uploaded again."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
 
         <Switch
             android:id="@+id/wifi"
