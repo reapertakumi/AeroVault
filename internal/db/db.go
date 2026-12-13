@@ -122,6 +122,19 @@ var migrations = []string{
 		UNIQUE(user_id, path)
 	);
 	CREATE VIRTUAL TABLE content_fts USING fts5(text, tokenize='trigram', content='', contentless_delete=1);`,
+	// v8: activity log
+	`CREATE TABLE activity(
+		id      INTEGER PRIMARY KEY,
+		user_id INTEGER NOT NULL,
+		at      INTEGER NOT NULL,
+		action  TEXT NOT NULL,
+		path    TEXT NOT NULL DEFAULT '',
+		to_path TEXT NOT NULL DEFAULT '',
+		size    INTEGER NOT NULL DEFAULT 0,
+		device  TEXT NOT NULL DEFAULT '',
+		ip      TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX activity_user ON activity(user_id, id);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

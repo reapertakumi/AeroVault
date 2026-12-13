@@ -858,3 +858,18 @@ pre.secret { font: 600 17px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .ck-item { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; padding: 4px 0; border-top: 1px solid var(--line-2); }
 .ck-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-item > .muted { flex: none; }
+.more-items { grid-column: 1 / -1; height: 1px; }
+
+/* activity */
+.act-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.act-filters .chip.grow { flex: 1 1 220px; }
+.act-filters .chip input { background: none; border: 0; padding: 0; height: 100%; color: inherit; font: inherit; width: 100%; box-shadow: none; }
+.act-day { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 18px 4px 6px; }
+.act-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r); }
+.act-row:hover { background: var(--hover); }
+.act-row > .ic { margin-top: 2px; color: var(--muted); flex: none; }
+.act-row.warn > .ic, .act-row.warn .grow > span { color: var(--danger); }
+.act-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.act-link { color: var(--text); font-weight: 500; text-decoration: none; }
+.act-link:hover { color: var(--accent); text-decoration: underline; }
+.btnrow.center { justify-content: center; }

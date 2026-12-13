@@ -20,6 +20,7 @@
       <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos &amp; videos</a>
       <a href="#/connect" data-view="connect"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>WebDAV</a>
       <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
+      <a href="#/activity" data-view="activity"><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Activity</a>
       <a href="#/storage" data-view="storage"><svg class="ic"><use href="/assets/icons.svg#i-chart-pie"/></svg>Storage</a>
       <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin<span class="count new hidden" id="admin-badge">new</span></a>
       <a href="#" id="nav-backup" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Phone backup</a>
@@ -234,6 +235,30 @@
           <svg class="ic xl"><use href="/assets/icons.svg#i-trash"/></svg>
           <h3>Trash is empty</h3>
           <p class="muted">Files you delete, from here or over WebDAV, land here first so you can get them back.</p>
+        </div>
+      </section>
+
+      <!-- Activity -->
+      <section id="view-activity" class="view hidden">
+        <div class="headrow">
+          <div><div class="crumbs muted">What happened to your files, and from which device</div><h1>Activity</h1></div>
+        </div>
+        <div class="act-filters">
+          <label class="chip grow"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><input id="act-q" type="search" placeholder="File, folder or device" aria-label="Filter"></label>
+          <label class="chip"><select id="act-action" aria-label="What">
+            <option value="">Everything</option><option value="upload">Uploads</option><option value="save">Edits</option>
+            <option value="trash">Deleted</option><option value="restore">Restored</option><option value="move">Moved</option>
+            <option value="rename">Renamed</option><option value="mkdir">New folders</option><option value="share">Shared</option>
+            <option value="share-open">Share links opened</option><option value="guard">Protection</option>
+          </select></label>
+          <label class="check hidden" id="act-all-row"><input type="checkbox" id="act-all"> Everyone</label>
+        </div>
+        <div id="act-list"></div>
+        <div class="btnrow center"><button class="btn hidden" id="act-more">Show older</button></div>
+        <div class="empty hidden" id="act-empty">
+          <svg class="ic xl"><use href="/assets/icons.svg#i-activity"/></svg>
+          <h3>Nothing yet</h3>
+          <p class="muted">Uploads, changes, moves, deletions and shares show up here, with the device they came from.</p>
         </div>
       </section>
 

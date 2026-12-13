@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,6 +32,8 @@ type Handler struct {
 	ClientIP func(*http.Request) string
 	// Written, if set, is told about each file a PUT wrote.
 	Written func(userID int64, rel, abs string)
+	// Activity, if set, is told about each change (for the activity log).
+	Activity func(userID int64, r *http.Request, action, path, to string, size int64)
 
 	mu    sync.Mutex
 	locks map[int64]webdav.LockSystem
@@ -96,6 +99,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sw := &statusWriter{ResponseWriter: w}
+	if r.Method == "PROPFIND" {
+		r = r.WithContext(context.WithValue(r.Context(), listingKey{}, true))
+	}
 	(&webdav.Handler{
 		Prefix:     Prefix,
 		FileSystem: fsys,
@@ -111,6 +117,30 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, Prefix)
 		if abs, err := files.Resolve(root, rel); err == nil {
 			h.Written(u.ID, rel, abs)
+		}
+	}
+
+	if h.Activity != nil && sw.status >= 200 && sw.status < 300 {
+		rel := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Prefix), "/")
+		dest := ""
+		if d, err := url.Parse(r.Header.Get("Destination")); err == nil {
+			dest = strings.TrimSuffix(strings.TrimPrefix(d.Path, Prefix), "/")
+		}
+		switch r.Method {
+		case http.MethodPut:
+			h.Activity(u.ID, r, "upload", rel, "", max(r.ContentLength, 0))
+		case http.MethodDelete:
+			h.Activity(u.ID, r, "trash", rel, "", 0)
+		case "MKCOL":
+			h.Activity(u.ID, r, "mkdir", rel, "", 0)
+		case "MOVE":
+			if path.Dir(rel) == path.Dir(dest) {
+				h.Activity(u.ID, r, "rename", rel, dest, 0)
+			} else {
+				h.Activity(u.ID, r, "move", rel, dest, 0)
+			}
+		case "COPY":
+			h.Activity(u.ID, r, "copy", rel, dest, 0)
 		}
 	}
 
@@ -151,7 +181,62 @@ func (t vaultFS) OpenFile(ctx context.Context, name string, flag int, perm os.Fi
 			log.Printf("webdav: keep version of %s: %v", name, err)
 		}
 	}
-	return t.Dir.OpenFile(ctx, name, flag, perm)
+	f, err := t.Dir.OpenFile(ctx, name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+	// Folders, and files while listing (PROPFIND), say their type by name.
+	// Other files stay *os.File so downloads keep the kernel's zero-copy path.
+	if ctx.Value(listingKey{}) != nil {
+		return typedFile{f}, nil
+	}
+	if fi, err := f.Stat(); err == nil && fi.IsDir() {
+		return typedFile{f}, nil
+	}
+	return f, nil
+}
+
+func (t vaultFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
+	fi, err := t.Dir.Stat(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return typedInfo{fi}, nil
+}
+
+type listingKey struct{}
+
+// typedInfo tells WebDAV listings a file's type from its name. Without it
+// the library opens every file of a folder (to sniff its first bytes) each
+// time Windows Explorer or Finder lists the folder.
+type typedInfo struct{ os.FileInfo }
+
+func (fi typedInfo) ContentType(ctx context.Context) (string, error) {
+	if fi.IsDir() {
+		return "httpd/unix-directory", nil
+	}
+	if t := mime.TypeByExtension(path.Ext(fi.Name())); t != "" {
+		return t, nil
+	}
+	return "application/octet-stream", nil
+}
+
+type typedFile struct{ webdav.File }
+
+func (f typedFile) Readdir(n int) ([]os.FileInfo, error) {
+	list, err := f.File.Readdir(n)
+	for i := range list {
+		list[i] = typedInfo{list[i]}
+	}
+	return list, err
+}
+
+func (f typedFile) Stat() (os.FileInfo, error) {
+	fi, err := f.File.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return typedInfo{fi}, nil
 }
 
 func (t vaultFS) RemoveAll(ctx context.Context, name string) error {

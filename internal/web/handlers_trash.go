@@ -97,6 +97,7 @@ func (s *Server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		restored = append(restored, p)
+		s.act(r, "restore", p, "", 0)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"paths": restored})
 }
@@ -112,6 +113,7 @@ func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.act(r, "purge", "", "", int64(len(req.IDs)))
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": len(req.IDs)})
 }
 
@@ -121,6 +123,7 @@ func (s *Server) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
 		trashErr(w, err)
 		return
 	}
+	s.act(r, "empty-trash", "", "", int64(n))
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
 }
 

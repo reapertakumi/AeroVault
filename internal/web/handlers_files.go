@@ -131,6 +131,11 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"bytes": n}
+	if r.URL.Query().Get("ifVersion") != "" {
+		s.act(r, "save", rel, "", n)
+	} else {
+		s.act(r, "upload", rel, "", n)
+	}
 	if abs, err := files.Resolve(root, rel); err == nil {
 		setMTime(r, abs)
 		s.written(u.ID, rel, abs)
@@ -163,6 +168,7 @@ func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
+	s.act(r, "mkdir", req.Path, "", 0)
 	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
 }
 
@@ -187,6 +193,11 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.moveStyles(userFrom(r).ID, req.From, req.To)
+	if path.Dir(req.From) == path.Dir(req.To) {
+		s.act(r, "rename", req.From, req.To, 0)
+	} else {
+		s.act(r, "move", req.From, req.To, 0)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -213,6 +224,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 			if c, err := files.CleanRel(p); err == nil {
 				s.Styles.Delete(u.ID, c)
 			}
+			s.act(r, "delete", p, "", 0)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"trashed": []files.TrashItem{}})
 		return
@@ -225,6 +237,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		trashed = append(trashed, *it)
+		s.act(r, "trash", p, "", it.Size)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"trashed": trashed})
 }
@@ -403,6 +416,7 @@ func (s *Server) handleUploadFinish(w http.ResponseWriter, r *http.Request) {
 		setMTime(r, abs)
 		s.written(up.UserID, up.Path, abs)
 	}
+	s.act(r, "upload", up.Path, "", up.Size)
 	writeJSON(w, http.StatusOK, map[string]any{"path": up.Path, "size": up.Size})
 }
 

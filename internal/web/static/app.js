@@ -256,7 +256,7 @@
   };
 
   // ---------- routing ----------
-  const VIEWS = ['home', 'files', 'search', 'photos', 'connect', 'trash', 'storage', 'admin'];
+  const VIEWS = ['home', 'files', 'search', 'photos', 'connect', 'trash', 'activity', 'storage', 'admin'];
   function route() {
     const h = location.hash || '#/home';
     closeSidebar();
@@ -273,6 +273,7 @@
     else if (h === '#/connect') { show('connect'); renderConnect(); }
     else if (h === '#/trash') { show('trash'); loadTrash(); }
     else if (h === '#/storage') { show('storage'); loadStorage(); }
+    else if (h === '#/activity') { show('activity'); loadActivity(true); }
     else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadUpdate(false).then(renderUpdateCard); }
     else location.hash = '#/home';
   }
@@ -344,9 +345,32 @@
     $('sort').value = sortBy;
     $('empty').classList.toggle('hidden', shown.length > 0);
     box.classList.toggle('hidden', shown.length === 0);
-    box.replaceChildren(...shown.map((f) => (mode === 'grid' ? tile(f) : row(f))));
+    drawItems(box);
     for (const p of [...selected]) if (!shown.some((f) => join(cwd, f.name) === p)) selected.delete(p);
     updateSelbar();
+  }
+
+  // Big folders are drawn a page at a time as you scroll, so a folder with
+  // thousands of files opens at once and scrolls smoothly.
+  const PAGE = 240;
+  let drawn = 0, moreObs = null;
+  function drawItems(box) {
+    drawn = Math.min(shown.length, PAGE);
+    box.replaceChildren(...shown.slice(0, drawn).map((f) => (mode === 'grid' ? tile(f) : row(f))));
+    if (moreObs) moreObs.disconnect();
+    if (drawn < shown.length) {
+      const more = el('div', { class: 'more-items' });
+      box.append(more);
+      moreObs = new IntersectionObserver((es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        const next = shown.slice(drawn, drawn + PAGE);
+        drawn += next.length;
+        more.before(...next.map((f) => (mode === 'grid' ? tile(f) : row(f))));
+        for (const n of more.parentNode.querySelectorAll('[data-path]')) n.classList.toggle('sel', selected.has(n.dataset.path));
+        if (drawn >= shown.length) { moreObs.disconnect(); more.remove(); }
+      }, { rootMargin: '1200px' });
+      moreObs.observe(more);
+    }
   }
 
   function metaLine(f) {
@@ -675,6 +699,23 @@
     try { await api('POST', '/api/files/mkdir', { path: join(pickerPath, name.trim()) }); pickerGo(join(pickerPath, name.trim())); }
     catch (e) { toast(e.message, true); }
   };
+
+  // ---------- paste to upload ----------
+  // Ctrl+V with a screenshot or copied files uploads them into the open folder.
+  document.addEventListener('paste', (e) => {
+    if (view !== 'files' || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+    if (!$('editor').classList.contains('hidden') || !$('viewer').classList.contains('hidden')) return;
+    const list = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (!list.length) return;
+    e.preventDefault();
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
+    enqueue(list.map((f, i) => {
+      // screenshots come as "image.png": give them a useful name
+      const named = /^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? `Pasted ${stamp}${list.length > 1 ? ' ' + (i + 1) : ''}.${f.name.split('.').pop()}` : f.name;
+      return { file: named === f.name ? f : new File([f], named, { type: f.type, lastModified: f.lastModified }), rel: named };
+    }), newBatch());
+    toast(list.length === 1 ? 'Uploading the pasted file' : `Uploading ${list.length} pasted files`);
+  });
 
   // ---------- keyboard ----------
   document.addEventListener('keydown', (e) => {
@@ -3157,6 +3198,71 @@
     }
     openSettings();
   }
+
+  // ---------- activity ----------
+  // Uploads of many files show as one line ("Uploaded 300 files to
+  // /Trips"): entries of the same kind, folder and device close in time.
+  const ACT = {
+    upload: ['upload', 'Uploaded'], save: ['square-pen', 'Edited'], mkdir: ['folder-plus', 'Created folder'],
+    move: ['folder-input', 'Moved'], rename: ['pencil', 'Renamed'], copy: ['copy', 'Copied'],
+    trash: ['trash-2', 'Deleted'], delete: ['trash', 'Deleted for good'], restore: ['undo-2', 'Restored'],
+    purge: ['trash', 'Removed from trash'], 'empty-trash': ['trash', 'Emptied the trash'], 'version-restore': ['history', 'Restored an older version of'],
+    share: ['external-link', 'Shared'], unshare: ['ban', 'Stopped sharing'], 'share-open': ['eye', 'Share link opened:'],
+    'share-download': ['download', 'Downloaded through a share link:'], 'share-upload': ['upload', 'Received through a file request:'],
+    unzip: ['archive', 'Extracted'], guard: ['shield-alert', 'Protection paused a device:'], 'guard-release': ['shield-check', 'Allowed again:'],
+  };
+  let actItems = [], actTimer;
+  async function loadActivity(reset) {
+    document.title = 'Activity · AeroVault';
+    $('act-all-row').classList.toggle('hidden', !(me && me.isAdmin));
+    if (reset) actItems = [];
+    const params = new URLSearchParams({ q: $('act-q').value, action: $('act-action').value, limit: '300' });
+    if ($('act-all').checked) params.set('all', '1');
+    if (!reset && actItems.length) params.set('before', actItems[actItems.length - 1].id);
+    let d;
+    try { d = await api('GET', '/api/activity?' + params); } catch (e) { return toast(e.message, true); }
+    actItems = actItems.concat(d.items);
+    $('act-more').classList.toggle('hidden', d.items.length < 300);
+    drawActivity();
+  }
+  function actGroups(items) {
+    const out = [];
+    for (const e of items) {
+      const g = out[out.length - 1];
+      const dir = parent(e.path);
+      if (g && g.action === e.action && g.dir === dir && g.device === e.device && g.user === e.user && g.last - e.at < 600 && e.path && !e.to) {
+        g.items.push(e); g.last = e.at; g.size += e.size || 0;
+      } else out.push({ action: e.action, dir, device: e.device, user: e.user, ip: e.ip, at: e.at, last: e.at, size: e.size || 0, items: [e] });
+    }
+    return out;
+  }
+  const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  function drawActivity() {
+    const list = $('act-list');
+    $('act-empty').classList.toggle('hidden', actItems.length > 0);
+    const rows = [];
+    let day = '';
+    const link = (p, dir) => el('a', { class: 'act-link', href: filesHash(dir ? p : parent(p)), title: 'Show in folder' }, p);
+    for (const g of actGroups(actItems)) {
+      const d = dayFmt.format(new Date(g.at * 1000));
+      if (d !== day) { day = d; rows.push(el('div', { class: 'act-day' }, d)); }
+      const [ic, verb] = ACT[g.action] || ['info', g.action];
+      const e = g.items[0];
+      let what;
+      if (g.items.length > 1) what = el('span', {}, `${verb} ${g.items.length} ${g.action === 'mkdir' ? 'folders' : 'files'} in `, link(g.dir, true));
+      else if (e.to) what = el('span', {}, `${verb} `, link(e.path), ' → ', link(e.to));
+      else if (e.path) what = el('span', {}, `${verb} `, link(e.path, g.action === 'mkdir'));
+      else what = el('span', {}, verb + (e.size && /purge|empty/.test(g.action) ? ` (${e.size} item${e.size > 1 ? 's' : ''})` : ''));
+      const meta = [timeFmt.format(new Date(g.at * 1000)), g.device, g.ip, g.user && $('act-all').checked ? g.user : '', g.size && /upload/.test(g.action) ? fmtSize(g.size) : ''].filter(Boolean).join(' · ');
+      rows.push(el('div', { class: 'act-row' + (/guard/.test(g.action) ? ' warn' : '') }, icon(ic), el('div', { class: 'grow' }, what, el('div', { class: 'muted small' }, meta))));
+    }
+    list.replaceChildren(...rows);
+  }
+  $('act-q').oninput = () => { clearTimeout(actTimer); actTimer = setTimeout(() => loadActivity(true), 300); };
+  $('act-action').onchange = () => loadActivity(true);
+  $('act-all').onchange = () => loadActivity(true);
+  $('act-more').onclick = () => loadActivity(false);
 
   // ---------- phone app ----------
   // Inside the Android app, window.AeroVaultApp opens the native screens; in

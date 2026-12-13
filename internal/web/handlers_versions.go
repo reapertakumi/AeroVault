@@ -93,6 +93,7 @@ func (s *Server) handleVersionRestore(w http.ResponseWriter, r *http.Request) {
 		versionErr(w, err)
 		return
 	}
+	s.act(r, "version-restore", p, "", 0)
 	writeJSON(w, http.StatusOK, map[string]string{"path": p})
 }
 

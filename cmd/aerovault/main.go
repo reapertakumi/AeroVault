@@ -22,6 +22,7 @@ import (
 	"time"
 	_ "time/tzdata" // TZ support in a scratch image
 
+	"github.com/reapertakumi/aerovault/internal/activity"
 	"github.com/reapertakumi/aerovault/internal/auth"
 	"github.com/reapertakumi/aerovault/internal/backup"
 	"github.com/reapertakumi/aerovault/internal/config"
@@ -159,8 +160,10 @@ func main() {
 			}
 		}
 	}()
+	acts := activity.New(database)
+	go acts.Run(ctx)
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(),
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(), Activity: acts,
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),

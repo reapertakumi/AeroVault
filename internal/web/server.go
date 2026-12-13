@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reapertakumi/aerovault/internal/activity"
 	"github.com/reapertakumi/aerovault/internal/auth"
 	"github.com/reapertakumi/aerovault/internal/backup"
 	"github.com/reapertakumi/aerovault/internal/config"
@@ -47,6 +48,7 @@ type Server struct {
 	Version  string
 	Release  string // like 1.0.0
 	Hashes   *files.Hashes
+	Activity *activity.Log
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -58,12 +60,12 @@ func userFrom(r *http.Request) *auth.User { return r.Context().Value(ctxKey{}).(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
-	assets := http.FileServer(http.FS(static))
+	assets := newAssetStore(static)
 
 	// Pages and assets
-	mux.HandleFunc("GET /{$}", s.page(static, "index.html", true))
-	mux.HandleFunc("GET /login", s.page(static, "login.html", false))
-	mux.Handle("GET /assets/", cacheStatic(http.StripPrefix("/assets", assets)))
+	mux.HandleFunc("GET /{$}", s.page(assets, "index.html", true))
+	mux.HandleFunc("GET /login", s.page(assets, "login.html", false))
+	mux.Handle("GET /assets/", assets.handler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
 	// Public auth API
@@ -89,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/me/app-passwords", a(s.handleAppPasswordCreate))
 	mux.Handle("DELETE /api/me/app-passwords/{id}", a(s.handleAppPasswordDelete))
 	mux.Handle("GET /api/home", a(s.handleHome))
+	mux.Handle("GET /api/activity", a(s.handleActivity))
 	mux.Handle("POST /api/star", a(s.handleStar))
 	mux.Handle("POST /api/folders/style", a(s.handleFolderStyle))
 	mux.Handle("GET /api/me/retention", a(s.handleRetention))
@@ -143,17 +146,18 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))
 
 	// WebDAV (all methods)
-	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.written})
+	mux.Handle("/dav/", &dav.Handler{Store: s.Store, Files: s.Files, Trash: s.Trash, Styles: s.Styles, Versions: s.Versions, Limiter: s.Limiter, ClientIP: s.clientIP, Written: s.written, Activity: s.davAct})
 	mux.Handle("/dav", http.RedirectHandler("/dav/", http.StatusMovedPermanently))
 	// Windows' WebDAV client probes the server root with OPTIONS before it
 	// talks to /dav/; answer like a DAV server so mapping a drive works.
 	mux.HandleFunc("OPTIONS /{$}", dav.RootOptions)
 
-	return newIdleTrim().wrap(s.securityHeaders(s.csrf(mux)))
+	return newIdleTrim().wrap(s.securityHeaders(gzipJSON(s.csrf(mux))))
 }
 
 // page serves an HTML page; protected pages redirect to /login when logged out.
-func (s *Server) page(static fs.FS, name string, protected bool) http.HandlerFunc {
+func (s *Server) page(assets *assetStore, name string, protected bool) http.HandlerFunc {
+	page := assets.files[name]
 	return func(w http.ResponseWriter, r *http.Request) {
 		if protected {
 			if _, err := s.sessionUser(r); err != nil {
@@ -161,22 +165,12 @@ func (s *Server) page(static fs.FS, name string, protected bool) http.HandlerFun
 				return
 			}
 		}
-		b, err := fs.ReadFile(static, name)
-		if err != nil {
+		if page == nil {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(b)
+		page.serve(w, r, "no-cache")
 	}
-}
-
-func cacheStatic(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
-		h.ServeHTTP(w, r)
-	})
 }
 
 func (s *Server) securityHeaders(h http.Handler) http.Handler {
