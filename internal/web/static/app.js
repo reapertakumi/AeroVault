@@ -13,6 +13,24 @@
   const selected = new Set(); // full paths
   let mode = localStorage.getItem('av.mode') || 'grid';
   let sortBy = localStorage.getItem('av.sort') || 'name';
+  // Each folder remembers its own grid/list and sort order (on this device);
+  // folders never changed use the last choice.
+  let folderViews = {};
+  try { folderViews = JSON.parse(localStorage.getItem('av.views') || '{}') || {}; } catch { folderViews = {}; }
+  function viewFor(p) {
+    const v = folderViews[p];
+    mode = (v && v.m) || localStorage.getItem('av.mode') || 'grid';
+    sortBy = (v && v.s) || localStorage.getItem('av.sort') || 'name';
+  }
+  function rememberView() {
+    localStorage.setItem('av.mode', mode);
+    localStorage.setItem('av.sort', sortBy);
+    delete folderViews[cwd];
+    folderViews[cwd] = { m: mode, s: sortBy };
+    const keys = Object.keys(folderViews);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete folderViews[k]; // keep the newest 500
+    try { localStorage.setItem('av.views', JSON.stringify(folderViews)); } catch { /* full */ }
+  }
 
   // ---------- helpers ----------
   function el(tag, attrs = {}, ...kids) {
@@ -256,7 +274,7 @@
   };
 
   // ---------- routing ----------
-  const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'connect', 'trash', 'activity', 'storage', 'admin'];
+  const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'tags', 'connect', 'trash', 'activity', 'storage', 'admin'];
   function route() {
     const h = location.hash || '#/home';
     closeSidebar();
@@ -265,6 +283,7 @@
       const p = h.slice(7).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join('/');
       const next = p.replace(/\/+$/, '') || '/';
       if (next !== cwd || view !== 'files') selected.clear();
+      if (next !== cwd || view !== 'files') viewFor(next);
       cwd = next;
       show('files');
       loadFiles();
@@ -278,13 +297,15 @@
     else if (h === '#/storage') { show('storage'); loadStorage(); }
     else if (h === '#/activity') { show('activity'); loadActivity(true); }
     else if (h === '#/shared') { show('shared'); loadShared(); }
-    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadOffsite(); loadUpdate(false).then(renderUpdateCard); }
+    else if (h.startsWith('#/tags/')) { show('tags'); loadTagView(+h.slice(7)); }
+    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadOffsite(); loadBrandCard(); loadUpdate(false).then(renderUpdateCard); }
     else location.hash = '#/home';
   }
   function show(v) {
     view = v;
     for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== v);
     document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
+    document.querySelectorAll('#nav-tags a').forEach((a) => a.classList.toggle('active', v === 'tags' && a.getAttribute('href') === location.hash));
     const canUpload = v === 'files';
     $('btn-mkdir').classList.toggle('hidden', !canUpload);
     if (v !== 'search') $('search').value = '';
@@ -331,7 +352,7 @@
     renderCrumbs($('crumbs'), parent(cwd) === cwd ? '/' : parent(cwd));
     $('crumbs').classList.toggle('hidden', cwd === '/');
     $('folder-title').textContent = cwd === '/' ? 'My files' : base(cwd);
-    document.title = (cwd === '/' ? 'My files' : base(cwd)) + ' · AeroVault';
+    document.title = (cwd === '/' ? 'My files' : base(cwd)) + ' · ' + window.avTheme.name();
     let data;
     try { data = await api('GET', '/api/files?path=' + q(cwd)); }
     catch (e) { toast(e.message, true); if (cwd !== '/') location.hash = '#/files/'; return; }
@@ -423,7 +444,7 @@
       el('span', { class: 'tick', title: 'Select' }, icon('check')),
       el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
       thumb,
-      el('div', { class: 'info' }, el('div', { class: 'name', title: f.name }, f.name), el('div', { class: 'meta' }, metaLine(f))));
+      el('div', { class: 'info' }, el('div', { class: 'name', title: f.name }, f.name), el('div', { class: 'meta' }, metaLine(f)), tagChips(f.tags)));
     wireItem(t, f, p);
     return t;
   }
@@ -435,7 +456,7 @@
     const r = el('div', { class: 'row' + (selected.has(p) ? ' sel' : ''), 'data-path': p, draggable: 'true' },
       el('span', { class: 'tick', title: 'Select' }, icon('check')),
       mini,
-      el('div', { class: 'name', title: f.name }, f.name, f.starred ? el('span', { class: 'star-inline', title: 'Starred' }, icon('star')) : null),
+      el('div', { class: 'name', title: f.name }, f.name, f.starred ? el('span', { class: 'star-inline', title: 'Starred' }, icon('star')) : null, tagChips(f.tags)),
       el('div', { class: 'c' }, f.isDir ? '—' : fmtSize(f.size)),
       el('div', { class: 'c date' }, f.mtime ? dateTimeFmt.format(new Date(f.mtime * 1000)) : '—'),
       el('div', { class: 'acts' },
@@ -491,6 +512,7 @@
       { icon: 'download', label: f.isDir ? 'Download as .zip' : 'Download', run: () => download(f, p) },
       { icon: f.starred ? 'star-off' : 'star', label: f.starred ? 'Unstar' : 'Star', run: () => setStar({ ...f, path: p }, !f.starred) },
       { icon: 'share-2', label: 'Share…', run: () => openShare(p, f.isDir) },
+      { icon: 'tag', label: 'Tags…', run: () => openTags(selected.has(p) && selected.size > 1 ? [...selected] : [p]) },
       '-',
       { icon: 'pencil', label: 'Rename', run: () => renameItem(p, f.isDir) },
       selected.size > 1 && selected.has(p) && { icon: 'text-cursor-input', label: `Rename ${selected.size} items…`, run: () => openBulkRename([...selected]) },
@@ -561,6 +583,7 @@
   $('sel-delete').onclick = () => deletePaths([...selected]);
   $('sel-move').onclick = () => pickAndMove([...selected]);
   $('sel-rename').onclick = () => openBulkRename([...selected]);
+  $('sel-tag').onclick = () => openTags([...selected]);
   $('sel-album').onclick = () => {
     const media = [...selected].filter((p) => /image|video/.test(kindOf(base(p))));
     if (!media.length) return toast('Select photos or videos to add them to an album', true);
@@ -576,9 +599,9 @@
   };
 
   // ---------- toolbar ----------
-  $('view-grid').onclick = () => { mode = 'grid'; localStorage.setItem('av.mode', mode); renderFiles(); };
-  $('view-list').onclick = () => { mode = 'list'; localStorage.setItem('av.mode', mode); renderFiles(); };
-  $('sort').onchange = (e) => { sortBy = e.target.value; localStorage.setItem('av.sort', sortBy); renderFiles(); };
+  $('view-grid').onclick = () => { mode = 'grid'; rememberView(); renderFiles(); };
+  $('view-list').onclick = () => { mode = 'list'; rememberView(); renderFiles(); };
+  $('sort').onchange = (e) => { sortBy = e.target.value; rememberView(); renderFiles(); };
 
   async function newFolder() {
     const v = await modal({ title: 'New folder', fields: [{ id: 'name', label: 'Folder name', value: '' }], ok: 'Create' });
@@ -772,6 +795,7 @@
     else if (view === 'storage') loadStorage();
     else if (view === 'photos') loadPhotos();
     else if (view === 'search') runSearch($('search').value);
+    else if (view === 'tags') loadTagView(tagViewID);
   }
 
   // folder picker for "Move to"
@@ -913,7 +937,7 @@
     }
     renderFilters();
     $('search-title').textContent = v ? `“${v}”` : (TYPE_TITLE[sf.type] || 'All files');
-    document.title = (v || 'Search') + ' · AeroVault';
+    document.title = (v || 'Search') + ' · ' + window.avTheme.name();
     if (!v && !filtersOn()) {
       $('search-count').textContent = 'Search';
       $('search-items').classList.add('hidden');
@@ -1083,7 +1107,7 @@
   let photoShown = 0;
   let photoObserver;
   async function loadPhotos() {
-    document.title = 'Photos · AeroVault';
+    document.title = 'Photos · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', '/api/media'); } catch (e) { return toast(e.message, true); }
     media = d.items;
@@ -1150,7 +1174,7 @@
     if (t !== 'map' && mapState) mapState.stop();
   }
   async function loadAlbums() {
-    document.title = 'Albums · AeroVault';
+    document.title = 'Albums · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', '/api/albums'); } catch (e) { return toast(e.message, true); }
     $('photos-count').textContent = `${d.albums.length} album${d.albums.length === 1 ? '' : 's'}`;
@@ -1198,7 +1222,7 @@
     let d;
     try { d = await api('GET', '/api/albums/' + id); } catch (e) { toast(e.message, true); location.hash = '#/photos/albums'; return; }
     albumNow = d;
-    document.title = d.name + ' · AeroVault';
+    document.title = d.name + ' · ' + window.avTheme.name();
     $('photos-title').textContent = d.name;
     $('photos-count').replaceChildren(el('a', { class: 'link', href: '#/photos/albums' }, 'Albums'), ` · ${d.items.length} item${d.items.length === 1 ? '' : 's'}`);
     $('album-empty').classList.toggle('hidden', d.items.length > 0);
@@ -1244,7 +1268,7 @@
   const lon2x = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
   const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILE * 2 ** z; };
   async function loadMap() {
-    document.title = 'Map · AeroVault';
+    document.title = 'Map · ' + window.avTheme.name();
     $('photos-count').textContent = 'Reading where photos were taken…';
     $('map-note').textContent = '';
     let d;
@@ -1637,7 +1661,7 @@
     } catch { return null; }
   }
   async function loadTrash() {
-    document.title = 'Trash · AeroVault';
+    document.title = 'Trash · ' + window.avTheme.name();
     const d = await refreshTrashCount();
     if (!d || view !== 'trash') return;
     $('trash-note').textContent = `Deleted items stay here for ${d.days} days, then they are removed for good. They still count towards your storage.`;
@@ -1695,10 +1719,36 @@
     clearTimeout(prefsTimer);
     prefsTimer = setTimeout(() => api('PUT', '/api/me/prefs', window.avTheme.prefs).catch((e) => toast(e.message, true)), 300);
   }
+  // [value, label, background, surface, line, accent]
+  const THEMES = [
+    ['', 'Dark', '#0f1115', '#1e222b', '#2a2f3a', '#4f8cff'],
+    ['light', 'Light', '#f5f6f8', '#ffffff', '#d2d7df', '#4f8cff'],
+    ['system', 'System', '', '', '', ''],
+    ['black', 'Black', '#000000', '#121316', '#1f2126', '#4f8cff'],
+    ['nord', 'Nord', '#242933', '#3b4252', '#4c566a', '#88c0d0'],
+    ['forest', 'Forest', '#0f1512', '#1b2520', '#314238', '#3ecf8e'],
+    ['sepia', 'Sepia', '#f4ecd8', '#fbf6ea', '#d3c39c', '#b0702a'],
+    ['contrast', 'High contrast', '#000000', '#000000', '#c4c4c4', '#5cb0ff'],
+  ];
+  $('set-theme').replaceChildren(...THEMES.map(([v, label, bg, sf, line, ac]) => {
+    const pv = el('div', { class: 'pv' + (v === 'system' ? ' split' : '') }, el('i'), el('i'));
+    if (bg) { pv.style.setProperty('--pv-bg', bg); pv.style.setProperty('--pv-surface', sf); pv.style.setProperty('--pv-line', line); pv.style.setProperty('--pv-accent', ac); }
+    return el('button', { type: 'button', class: 'theme-opt', 'data-v': v, onclick: () => setPref('theme', v) }, pv, label);
+  }));
+  for (const seg of ['set-density', 'set-text', 'set-corners']) {
+    $(seg).querySelectorAll('button').forEach((b) => { b.onclick = () => setPref($(seg).dataset.pref, b.dataset.v); });
+  }
+  $('set-wall').onchange = (e) => setPref('wall', e.target.checked ? '' : 'off');
   function renderSettings() {
     const p = window.avTheme.prefs;
-    const theme = p.theme || 'dark';
+    const theme = p.theme || '';
     $('set-theme').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === theme));
+    for (const seg of ['set-density', 'set-text', 'set-corners']) {
+      const cur = p[$(seg).dataset.pref] || '';
+      $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
+    }
+    $('set-wall-f').classList.toggle('hidden', !(window.avTheme.brand && window.avTheme.brand.wallpaper));
+    $('set-wall').checked = p.wall !== 'off';
     const cur = (p.accent || ACCENTS[0]).toLowerCase();
     $('set-accent').replaceChildren(...ACCENTS.map((c, i) => {
       const b = el('button', { type: 'button', class: 'swatch' + (c === cur ? ' on' : ''), title: i ? c : 'Blue (default)',
@@ -1707,7 +1757,6 @@
       return b;
     }));
   }
-  $('set-theme').querySelectorAll('button').forEach((b) => { b.onclick = () => setPref('theme', b.dataset.v === 'dark' ? '' : b.dataset.v); });
   $('btn-settings').onclick = () => openSettings();
   async function openSettings() {
     closeSidebar();
@@ -1717,6 +1766,7 @@
     if (!$('settings').open) $('settings').showModal();
     loadSecurity();
     loadAlerts();
+    loadSort();
     try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
   }
 
@@ -1833,7 +1883,7 @@
     versions: ['File versions', '#12a594'], trash: ['Trash', '#606878'],
   };
   async function loadStorage() {
-    document.title = 'Storage · AeroVault';
+    document.title = 'Storage · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', '/api/storage'); } catch (e) { return toast(e.message, true); }
     if (view !== 'storage') return;
@@ -2081,7 +2131,7 @@
 
   // ---------- WebDAV page ----------
   function renderConnect() {
-    document.title = 'WebDAV · AeroVault';
+    document.title = 'WebDAV · ' + window.avTheme.name();
     const url = location.origin + '/dav/';
     $('dav-url').textContent = url;
     $('dav-user').textContent = me ? me.username : '';
@@ -2908,7 +2958,7 @@
 
   // ---------- admin: users ----------
   async function loadUsers() {
-    document.title = 'Admin · AeroVault';
+    document.title = 'Admin · ' + window.avTheme.name();
     let users;
     try { users = await api('GET', '/api/admin/users'); } catch (e) { return toast(e.message, true); }
     $('users').replaceChildren(...users.map((u) => el('tr', {},
@@ -3164,7 +3214,7 @@
     edText.setSelectionRange(at, at);
     edText.scrollTop = 0;
     if (!matchMedia('(pointer: coarse)').matches || !text) edText.focus();
-    document.title = f.name + ' · AeroVault';
+    document.title = f.name + ' · ' + window.avTheme.name();
   }
 
   function setMode(m) {
@@ -3359,7 +3409,7 @@
   // ---------- home ----------
   let homeSeq = 0;
   async function loadHome() {
-    document.title = 'Home · AeroVault';
+    document.title = 'Home · ' + window.avTheme.name();
     const hour = new Date().getHours();
     $('home-hello').textContent = (hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + me.username : '');
     $('home-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -3674,7 +3724,7 @@
   };
   let actItems = [], actTimer;
   async function loadActivity(reset) {
-    document.title = 'Activity · AeroVault';
+    document.title = 'Activity · ' + window.avTheme.name();
     $('act-all-row').classList.toggle('hidden', !(me && me.isAdmin));
     if (reset) actItems = [];
     const params = new URLSearchParams({ q: $('act-q').value, action: $('act-action').value, limit: '300' });
@@ -3809,7 +3859,7 @@
     finally { $('shd-create').disabled = false; }
   };
   async function loadShared() {
-    document.title = 'Shared · AeroVault';
+    document.title = 'Shared · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', '/api/shares'); } catch (e) { return toast(e.message, true); }
     $('sh-in').replaceChildren(...d.withMe.map((sh) => el('div', { class: 'row share-row', onclick: (e) => { if (!e.target.closest('button')) location.href = '/s/' + sh.token; } },
@@ -3872,5 +3922,297 @@
   }
 
   // ---------- boot ----------
-  loadMe().then(() => { route(); if (me.isAdmin) loadUpdate(false); }).catch(() => {});
+  // ---------- folder picker (for rules and anything else that asks for a folder) ----------
+  function chooseFolder(title, start, okLabel) {
+    pickerMoving = [];
+    $('picker-title').textContent = title;
+    const ok = $('picker-ok'), was = ok.textContent;
+    ok.textContent = okLabel || 'Choose';
+    $('picker').returnValue = '';
+    $('picker').showModal();
+    pickerGo(start || '/');
+    return new Promise((resolve) => {
+      $('picker').addEventListener('close', () => {
+        ok.textContent = was;
+        resolve($('picker').returnValue === 'ok' ? pickerPath : null);
+      }, { once: true });
+    });
+  }
+
+  // ---------- tags ----------
+  const TAG_COLORS = ['#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#4f8cff', '#8e4ec6', '#d6409f', '#a07553', '#8b93a3'];
+  let tags = [];
+  const tagById = (id) => tags.find((t) => t.id === id);
+  function tagChip(t) {
+    const c = el('span', { class: 'tag-chip', title: t.name }, t.name);
+    if (t.color) c.style.setProperty('--tc', t.color);
+    return c;
+  }
+  function tagChips(ids) {
+    const list = (ids || []).map(tagById).filter(Boolean);
+    return list.length ? el('span', { class: 'tag-chips' }, ...list.map(tagChip)) : null;
+  }
+  async function loadTags() {
+    try { tags = (await api('GET', '/api/tags')).tags; } catch { return; }
+    const nav = $('nav-tags');
+    nav.replaceChildren(el('div', { class: 'nav-sub' }, 'Tags'), ...tags.map((t) => {
+      const dot = el('span', { class: 'dot' });
+      if (t.color) dot.style.setProperty('--tc', t.color);
+      const a = el('a', { href: '#/tags/' + t.id, title: t.name }, dot, el('span', { class: 'grow' }, t.name));
+      if (t.count) a.append(el('span', { class: 'count' }, String(t.count)));
+      return a;
+    }));
+    nav.classList.toggle('hidden', !tags.length);
+    show(view);
+  }
+
+  // The Tags… dialog: tick the tags the items should have, or make a new one.
+  let tagColor = TAG_COLORS[5];
+  async function openTags(paths) {
+    if (!paths.length) return;
+    // which tags the items have now: from the open folder, or asked for
+    const now = new Map(); // tag id -> how many of the items have it
+    const known = new Map([...entries.map((f) => [join(cwd, f.name), f.tags || []]), ...tagViewItems.map((f) => [f.path, f.tags || []])]);
+    for (const p of paths) for (const id of known.get(p) || []) now.set(id, (now.get(id) || 0) + 1);
+    const want = new Map(); // tag id -> true/false/undefined (unchanged)
+    const d = $('tag-dlg');
+    $('tag-dlg-title').textContent = paths.length === 1 ? `Tags for "${base(paths[0])}"` : `Tags for ${paths.length} items`;
+    const draw = () => {
+      $('tag-dlg-list').replaceChildren(...tags.map((t) => {
+        const n = now.get(t.id) || 0;
+        const cb = el('input', { type: 'checkbox' });
+        const state = want.has(t.id) ? want.get(t.id) : n === paths.length ? true : n === 0 ? false : null;
+        cb.checked = state === true;
+        cb.indeterminate = state === null;
+        cb.onchange = () => want.set(t.id, cb.checked);
+        return el('label', {}, cb, tagChip(t));
+      }));
+      if (!tags.length) $('tag-dlg-list').append(el('p', { class: 'muted small' }, 'No tags yet: make your first one below.'));
+      $('tag-dlg-colors').replaceChildren(...TAG_COLORS.map((c) => {
+        const b = el('button', { type: 'button', class: 'swatch' + (c === tagColor ? ' on' : ''), title: c, onclick: () => { tagColor = c; draw(); } });
+        b.style.setProperty('--c', c);
+        return b;
+      }));
+    };
+    const add = async () => {
+      const name = $('tag-dlg-new').value.trim();
+      if (!name) return $('tag-dlg-new').focus();
+      try {
+        const t = await api('POST', '/api/tags', { name, color: tagColor });
+        tags.push(t); tags.sort((a, b) => a.name.localeCompare(b.name));
+        want.set(t.id, true);
+        $('tag-dlg-new').value = '';
+        draw();
+      } catch (e) { toast(e.message, true); }
+    };
+    $('tag-dlg-add').onclick = add;
+    $('tag-dlg-new').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } };
+    $('tag-dlg-new').value = '';
+    draw();
+    d.returnValue = '';
+    d.showModal();
+    d.addEventListener('close', async () => {
+      if (d.returnValue !== 'ok') { loadTags(); return; }
+      if ($('tag-dlg-new').value.trim()) await add();
+      try {
+        for (const [id, on] of want) await api('POST', `/api/tags/${id}/items`, { paths, on });
+        if (want.size) toast(paths.length === 1 ? 'Tags saved' : `Tags saved on ${paths.length} items`);
+      } catch (e) { toast(e.message, true); }
+      await loadTags();
+      refreshCurrent();
+    }, { once: true });
+  }
+
+  // #/tags/<id>: everything with one tag
+  let tagViewItems = [], tagViewID = 0;
+  async function loadTagView(id) {
+    tagViewID = id;
+    if (!tags.length) await loadTags();
+    const t = tagById(id);
+    if (!t) { location.hash = '#/home'; return; }
+    $('tag-title').replaceChildren(tagChip(t));
+    document.title = t.name + ' · ' + window.avTheme.name();
+    let d;
+    try { d = await api('GET', `/api/tags/${id}/items`); } catch (e) { return toast(e.message, true); }
+    if (tagViewID !== id || view !== 'tags') return;
+    tagViewItems = d.items;
+    const files = d.items.filter((f) => !f.isDir);
+    const openIt = (f) => (f.isDir ? (location.hash = filesHash(f.path)) : openViewer(files, files.indexOf(f)));
+    const menu = (f) => [
+      { icon: f.isDir ? 'folder-input' : 'external-link', label: 'Open', run: () => openIt(f) },
+      { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(f.path)); } },
+      { icon: 'download', label: f.isDir ? 'Download as .zip' : 'Download', run: () => download(f, f.path) },
+      { icon: 'tag', label: 'Tags…', run: () => openTags([f.path]) },
+      { icon: 'x', label: 'Remove this tag', run: async () => { await api('POST', `/api/tags/${id}/items`, { paths: [f.path], on: false }).catch((e) => toast(e.message, true)); loadTags(); loadTagView(id); } },
+    ];
+    $('tag-items').replaceChildren(...d.items.map((f) => {
+      const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir, f));
+      if (f.color) thumb.style.setProperty('--tint', f.color);
+      if (!f.isDir) addPreview(thumb, f, f.path);
+      const where = parent(f.path) === '/' ? 'My files' : base(parent(f.path));
+      const n = el('div', { class: 'tile' + (f.isDir ? ' dir' : '') },
+        el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
+        thumb, el('div', { class: 'info' }, el('div', { class: 'name', title: f.path }, f.name), el('div', { class: 'meta' }, where), tagChips(f.tags)));
+      n.onclick = () => openIt(f);
+      n.oncontextmenu = (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, menu(f)); };
+      n.querySelector('.more').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right - 200, r.bottom + 4, menu(f)); };
+      return n;
+    }));
+    $('tag-empty').classList.toggle('hidden', d.items.length > 0);
+  }
+  $('tag-edit').onclick = async () => {
+    const t = tagById(tagViewID);
+    if (!t) return;
+    const v = await modal({ title: 'Rename or recolour tag', fields: [
+      { id: 'name', label: 'Name', value: t.name },
+      { id: 'color', label: 'Colour', type: 'select', value: t.color, options: TAG_COLORS.map((c, i) => [c, ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Brown', 'Grey'][i]]) },
+    ], ok: 'Save' });
+    if (!v) return;
+    try { await api('PUT', '/api/tags/' + t.id, { name: v.name, color: v.color }); } catch (e) { return toast(e.message, true); }
+    await loadTags();
+    loadTagView(t.id);
+  };
+  $('tag-del').onclick = async () => {
+    const t = tagById(tagViewID);
+    if (!t) return;
+    const ok = await modal({ title: `Delete the tag "${t.name}"?`, text: 'The files and folders stay as they are; only the tag goes.', ok: 'Delete tag', danger: true });
+    if (!ok) return;
+    try { await api('DELETE', '/api/tags/' + t.id); } catch (e) { return toast(e.message, true); }
+    await loadTags();
+    location.hash = '#/home';
+  };
+
+  // ---------- name, logo and wallpaper (admin) ----------
+  function drawBrandCard() {
+    const b = window.avTheme.brand || {};
+    if (document.activeElement !== $('br-name')) $('br-name').value = b.name || '';
+    for (const [k, on] of [['logo', b.logo], ['wall', b.wallpaper]]) {
+      const box = $('br-' + k);
+      box.textContent = on ? '' : 'None';
+      if (on) box.style.backgroundImage = `url("/branding/${k}?v=${+b.updated || 0}")`;
+      else box.style.removeProperty('background-image');
+      $(`br-${k}-rm`).classList.toggle('hidden', !on);
+    }
+  }
+  async function loadBrandCard() {
+    try { window.avTheme.setBrand(await api('GET', '/api/branding')); } catch { /* shown from the cache */ }
+    drawBrandCard();
+  }
+  document.addEventListener('avbrand', () => { if (view === 'admin') drawBrandCard(); });
+  $('br-save').onclick = async () => {
+    try { window.avTheme.setBrand(await api('PUT', '/api/admin/branding', { name: $('br-name').value })); toast('Name saved'); drawBrandCard(); }
+    catch (e) { toast(e.message, true); }
+  };
+  async function brandPicture(which, file) {
+    try {
+      const r = await fetch('/api/admin/branding/' + which, { method: file ? 'PUT' : 'DELETE', headers: { 'X-AV': '1', 'Content-Type': 'application/octet-stream' }, body: file || undefined });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || r.statusText);
+      window.avTheme.setBrand(d);
+      drawBrandCard();
+      toast(file ? (which === 'logo' ? 'Logo saved' : 'Wallpaper saved') : 'Removed');
+    } catch (e) { toast(e.message, true); }
+  }
+  for (const k of ['logo', 'wall']) {
+    $(`br-${k}-up`).onclick = () => {
+      const inp = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+      inp.onchange = () => { if (inp.files[0]) brandPicture(k, inp.files[0]); };
+      inp.click();
+    };
+    $(`br-${k}-rm`).onclick = () => brandPicture(k, null);
+  }
+
+  // ---------- auto-sort (Settings) ----------
+  let sortRules = [];
+  const RULE_KINDS = [
+    ['PDFs', 'pdf'], ['Photos', 'jpg jpeg png heic webp gif'], ['Videos', 'mp4 mov mkv avi webm'],
+    ['Documents', 'doc docx odt rtf txt md'], ['Spreadsheets', 'xls xlsx ods csv'], ['Archives', 'zip rar 7z tar gz'],
+    ['Installers', 'exe msi dmg apk deb'], ['Music', 'mp3 flac m4a ogg wav'],
+  ];
+  function ruleText(r) {
+    const what = [r.exts.length ? r.exts.map((e) => '.' + e).join(' ') : 'Files', r.contains ? `named "…${r.contains}…"` : ''].filter(Boolean).join(' ');
+    return { what: `${what} in ${r.folder === '/' ? 'My files' : r.folder}`, where: `→ ${r.dest.replace('{year}', '‹year›').replace('{month}', '‹month›')}` + (r.moved ? ` · ${r.moved} moved` : '') };
+  }
+  async function loadSort() {
+    let d;
+    try { d = await api('GET', '/api/autosort'); } catch { return; }
+    sortRules = d.rules;
+    $('as-on').checked = d.enabled;
+    $('as-rules').replaceChildren(...sortRules.map((r) => {
+      const t = ruleText(r);
+      return el('div', { class: 'rule' + (r.enabled ? '' : ' off') }, icon('wand'),
+        el('div', { class: 'grow' }, el('div', { class: 'what' }, t.what), el('div', { class: 'muted small' }, t.where + (r.enabled ? '' : ' · off'))),
+        el('button', { type: 'button', class: 'btn small', title: 'Sort the files already there now', onclick: () => runRule(r) }, 'Sort now'),
+        el('button', { type: 'button', class: 'icon-btn', title: 'Edit', onclick: () => editRule(r) }, icon('pencil')));
+    }));
+    if (!sortRules.length) $('as-rules').append(el('p', { class: 'muted small' }, 'No rules yet.'));
+  }
+  $('as-on').onchange = async (e) => {
+    try {
+      await api('PUT', '/api/autosort', { enabled: e.target.checked });
+      toast(e.target.checked ? (sortRules.length ? 'Auto-sort is on' : 'Auto-sort is on: add a rule to say what goes where') : 'Auto-sort is off');
+    } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+  };
+  async function runRule(r) {
+    try {
+      const d = await api('POST', `/api/autosort/rules/${r.id}/run`);
+      toast(d.moved ? `Moved ${d.moved} file${d.moved > 1 ? 's' : ''}` : 'Nothing to move right now');
+      loadSort();
+      if (view === 'files') loadFiles();
+    } catch (e) { toast(e.message, true); }
+  }
+  $('as-add').onclick = () => editRule(null);
+  function editRule(r) {
+    const d = $('rule-dlg');
+    const dateRe = /\/\{year\}(\/\{month\})?$/;
+    const st = { folder: r ? r.folder : '/Downloads', dest: r ? r.dest.replace(dateRe, '') : '' };
+    const m = r && r.dest.match(dateRe);
+    $('rule-title').textContent = r ? 'Edit rule' : 'New auto-sort rule';
+    $('rule-exts').value = r ? r.exts.join(', ') : 'pdf';
+    $('rule-contains').value = r ? r.contains : '';
+    $('rule-date').value = m ? m[0] : '';
+    $('rule-on').checked = r ? r.enabled : true;
+    $('rule-del').classList.toggle('hidden', !r);
+    const drawFolders = () => {
+      $('rule-folder').querySelector('span').textContent = st.folder === '/' ? 'My files' : st.folder;
+      $('rule-dest').querySelector('span').textContent = st.dest === '/' ? 'My files' : st.dest || 'Choose a folder';
+    };
+    const drawKinds = () => {
+      const have = new Set($('rule-exts').value.toLowerCase().split(/[\s,]+/).map((x) => x.replace(/^\./, '')).filter(Boolean));
+      $('rule-kinds').replaceChildren(...RULE_KINDS.map(([label, list]) => {
+        const exts = list.split(' ');
+        const on = exts.every((x) => have.has(x));
+        return el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), onclick: () => {
+          for (const x of exts) if (on) have.delete(x); else have.add(x);
+          $('rule-exts').value = [...have].join(', ');
+          drawKinds();
+        } }, label);
+      }));
+    };
+    $('rule-exts').oninput = drawKinds;
+    $('rule-folder').onclick = async () => { const p = await chooseFolder('Watch which folder?', st.folder); if (p) { st.folder = p; drawFolders(); } };
+    $('rule-dest').onclick = async () => { const p = await chooseFolder('Move the files to', st.dest || '/'); if (p) { st.dest = p; drawFolders(); } };
+    $('rule-del').onclick = async () => {
+      d.close('cancel');
+      try { await api('DELETE', '/api/autosort/rules/' + r.id); toast('Rule deleted'); } catch (e) { toast(e.message, true); }
+      loadSort();
+    };
+    drawFolders(); drawKinds();
+    d.returnValue = '';
+    d.showModal();
+    const done = async () => {
+      if (d.returnValue !== 'ok') return;
+      if (!st.dest) { toast('Choose the folder to move the files to', true); d.showModal(); return d.addEventListener('close', done, { once: true }); }
+      const body = { folder: st.folder, dest: (st.dest.replace(/\/+$/, '') + $('rule-date').value) || '/', exts: [$('rule-exts').value], contains: $('rule-contains').value, enabled: $('rule-on').checked };
+      try {
+        if (r) await api('PUT', '/api/autosort/rules/' + r.id, body);
+        else await api('POST', '/api/autosort/rules', body);
+      } catch (e) { toast(e.message, true); d.showModal(); return d.addEventListener('close', done, { once: true }); }
+      if (!r && !$('as-on').checked) toast('Rule saved. Turn on "Sort new files with these rules" to use it.');
+      loadSort();
+    };
+    d.addEventListener('close', done, { once: true });
+  }
+
+  loadMe().then(() => { route(); loadTags(); if (me.isAdmin) loadUpdate(false); }).catch(() => {});
 })();

@@ -13,7 +13,7 @@
 <div class="shell">
   <!-- Sidebar -->
   <aside id="sidebar">
-    <div class="brand"><span>Aero<b>Vault</b></span></div>
+    <div class="brand" data-brand><span>Aero<b>Vault</b></span></div>
     <nav id="nav">
       <a href="#/home" data-view="home"><svg class="ic"><use href="/assets/icons.svg#i-house"/></svg>Home</a>
       <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>My files</a>
@@ -28,6 +28,7 @@
       <a href="#" id="nav-offline" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>On this phone</a>
       <a href="https://github.com/reapertakumi/AeroVault/releases/download/android/AeroVault.apk" id="nav-app" class="hidden" rel="noopener"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Get the Android app</a>
     </nav>
+    <nav id="nav-tags" class="hidden"></nav>
     <div class="side-foot">
       <a class="storage" href="#/storage" title="Storage details">
         <div class="storage-row"><svg class="ic"><use href="/assets/icons.svg#i-cloud"/></svg><span>Storage</span></div>
@@ -79,6 +80,17 @@
           <div class="list search" id="home-recent"></div>
           <p class="muted small hidden" id="home-recent-empty">Files you add or change show up here.</p>
         </div>
+      </section>
+
+      <section id="view-tags" class="view hidden">
+        <div class="headrow">
+          <div><div class="crumbs muted">Tag</div><h1 id="tag-title">Tag</h1></div>
+          <div class="spacer"></div>
+          <button class="btn" id="tag-edit"><svg class="ic"><use href="/assets/icons.svg#i-pencil"/></svg>Rename or recolour</button>
+          <button class="btn" id="tag-del"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete tag</button>
+        </div>
+        <div class="grid" id="tag-items"></div>
+        <p class="muted hidden" id="tag-empty">Nothing has this tag yet. Choose <b>Tags…</b> in the menu of a file or folder to add it.</p>
       </section>
 
       <!-- Files -->
@@ -447,6 +459,22 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
             <tbody id="backups"></tbody>
           </table>
         </div>
+        <div class="card" id="brand-card">
+          <h2><svg class="ic"><use href="/assets/icons.svg#i-palette"/></svg>Name, logo and wallpaper</h2>
+          <p class="muted small">Make AeroVault yours: the name and logo show in the menu, the browser tab and on the sign-in page; the wallpaper shows behind the sign-in page and on Home (everyone can hide it on Home in Settings).</p>
+          <div class="fields2">
+            <label class="field"><span>Name</span><input id="br-name" maxlength="40" placeholder="AeroVault" autocomplete="off"></label>
+          </div>
+          <div class="btnrow"><button type="button" class="btn small" id="br-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save name</button></div>
+          <div class="br-pics">
+            <div><span class="sub">Logo</span><div class="br-prev" id="br-logo"></div>
+              <div class="btnrow"><button type="button" class="btn small" id="br-logo-up"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg>Upload</button><button type="button" class="btn small hidden" id="br-logo-rm"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg>Remove</button></div>
+              <p class="muted small">PNG, JPEG, WebP or GIF, up to 512 KB. Square works best.</p></div>
+            <div><span class="sub">Wallpaper</span><div class="br-prev wide" id="br-wall"></div>
+              <div class="btnrow"><button type="button" class="btn small" id="br-wall-up"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg>Upload</button><button type="button" class="btn small hidden" id="br-wall-rm"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg>Remove</button></div>
+              <p class="muted small">A wide photo, up to 6 MB.</p></div>
+          </div>
+        </div>
         <div class="card" id="offsite">
           <div class="card-head">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Off-site copy</h3>
@@ -481,6 +509,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   <span id="sel-count"></span>
   <button class="icon-btn" id="sel-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></button>
   <button class="icon-btn" id="sel-move" title="Move"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg></button>
+  <button class="icon-btn" id="sel-tag" title="Tags…"><svg class="ic"><use href="/assets/icons.svg#i-tag"/></svg></button>
   <button class="icon-btn" id="sel-album" title="Add to album"><svg class="ic"><use href="/assets/icons.svg#i-book-image"/></svg></button>
   <button class="icon-btn" id="sel-rename" title="Rename all"><svg class="ic"><use href="/assets/icons.svg#i-text-cursor-input"/></svg></button>
   <button class="icon-btn danger" id="sel-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
@@ -670,14 +699,29 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   <form method="dialog">
     <h3>Settings</h3>
     <span class="sub">Theme</span>
-    <div class="seg wide" id="set-theme">
-      <button type="button" data-v="dark"><svg class="ic"><use href="/assets/icons.svg#i-moon"/></svg>Dark</button>
-      <button type="button" data-v="light"><svg class="ic"><use href="/assets/icons.svg#i-sun"/></svg>Light</button>
-      <button type="button" data-v="system"><svg class="ic"><use href="/assets/icons.svg#i-sun-moon"/></svg>System</button>
-    </div>
+    <div class="themes" id="set-theme"></div>
     <span class="sub">Accent colour</span>
     <div class="swatches" id="set-accent"></div>
-    <p class="muted small">Theme and colour are saved to your account, so they follow you to every device.</p>
+    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-rows-3"/></svg>Spacing</span>
+    <div class="seg wide" id="set-density" data-pref="density">
+      <button type="button" data-v="compact">Compact</button>
+      <button type="button" data-v="">Normal</button>
+      <button type="button" data-v="comfy">Roomy</button>
+    </div>
+    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-type"/></svg>Text size</span>
+    <div class="seg wide" id="set-text" data-pref="text">
+      <button type="button" data-v="small">Small</button>
+      <button type="button" data-v="">Normal</button>
+      <button type="button" data-v="large">Large</button>
+    </div>
+    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-square"/></svg>Corners</span>
+    <div class="seg wide" id="set-corners" data-pref="corners">
+      <button type="button" data-v="square">Square</button>
+      <button type="button" data-v="">Normal</button>
+      <button type="button" data-v="round">Round</button>
+    </div>
+    <label class="check hidden" id="set-wall-f"><input type="checkbox" id="set-wall"> Show the wallpaper on Home</label>
+    <p class="muted small">Your look is saved to your account, so it follows you to every device. Grid or list and the sort order are remembered for each folder.</p>
     <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</span>
     <p class="muted small">When a file is replaced (a new upload, or an app saving over WebDAV) the old copy can be kept.</p>
     <label class="field"><span>Versioning</span>
@@ -698,6 +742,11 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
       <label class="field"><span>Clean out after (days)</span><input id="set-tdays" type="number" min="0" max="3650" inputmode="numeric"></label>
     </div>
     <p class="muted small">0 keeps deleted items until you empty the trash yourself.</p>
+    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-wand"/></svg>Auto-sort</span>
+    <p class="muted small">Tidy folders by themselves: for example, PDFs that land in Downloads are moved to Documents. Files are moved a few seconds after they arrive.</p>
+    <label class="check"><input type="checkbox" id="as-on"> Sort new files with these rules</label>
+    <div class="rules" id="as-rules"></div>
+    <div class="btnrow"><button type="button" class="btn small" id="as-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a rule</button></div>
     <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>2-step login</span>
     <p class="muted small" id="sec-2fa-text"></p>
     <div class="btnrow">
@@ -817,6 +866,45 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
     </div>
     <div id="vd-list"></div>
     <p class="muted small" id="vd-policy"></p>
+  </form>
+</dialog>
+
+<dialog id="tag-dlg">
+  <form method="dialog">
+    <h3 id="tag-dlg-title">Tags</h3>
+    <div class="tag-pick" id="tag-dlg-list"></div>
+    <div class="fields2"><label class="field"><span>New tag</span><input id="tag-dlg-new" maxlength="40" placeholder="Like Taxes or Kids" autocomplete="off"></label></div>
+    <div class="colors swatches" id="tag-dlg-colors"></div>
+    <div class="btns">
+      <button type="button" class="btn" id="tag-dlg-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add tag</button>
+      <div class="spacer"></div>
+      <button value="cancel" class="btn" formnovalidate>Cancel</button>
+      <button value="ok" class="btn primary" id="tag-dlg-ok">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rule-dlg">
+  <form method="dialog">
+    <h3 id="rule-title">Auto-sort rule</h3>
+    <span class="sub">When files land in</span>
+    <button type="button" class="btn folder-btn" id="rule-folder"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg><span>/Downloads</span></button>
+    <span class="sub">Which files</span>
+    <label class="field"><span>File types (like pdf, jpg)</span><input id="rule-exts" autocomplete="off" spellcheck="false"></label>
+    <div class="chips" id="rule-kinds"></div>
+    <label class="field"><span>Name contains (optional)</span><input id="rule-contains" autocomplete="off"></label>
+    <span class="sub">Move them to</span>
+    <button type="button" class="btn folder-btn" id="rule-dest"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg><span>Choose a folder</span></button>
+    <label class="field"><span>Put them in folders by date</span>
+      <select id="rule-date"><option value="">No</option><option value="/{year}">By year</option><option value="/{year}/{month}">By year and month</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="rule-on" checked> Rule is on</label>
+    <div class="btns">
+      <button type="button" class="btn danger hidden" id="rule-del"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete</button>
+      <div class="spacer"></div>
+      <button value="cancel" class="btn" formnovalidate>Cancel</button>
+      <button value="ok" class="btn primary">Save</button>
+    </div>
   </form>
 </dialog>
 

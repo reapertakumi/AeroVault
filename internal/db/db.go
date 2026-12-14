@@ -217,6 +217,46 @@ var migrations = []string{
 		has_gps INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY(user_id, path)
 	);`,
+	// v14: the server's own name, logo and wallpaper; tags on files;
+	// auto-sort rules (off until the user turns them on)
+	`CREATE TABLE branding(
+		id        INTEGER PRIMARY KEY CHECK (id = 1),
+		name      TEXT NOT NULL DEFAULT '',
+		logo      BLOB,
+		logo_type TEXT NOT NULL DEFAULT '',
+		wall      BLOB,
+		wall_type TEXT NOT NULL DEFAULT '',
+		updated   INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE tags(
+		id      INTEGER PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		name    TEXT NOT NULL COLLATE NOCASE,
+		color   TEXT NOT NULL DEFAULT '',
+		UNIQUE(user_id, name)
+	);
+	CREATE TABLE file_tags(
+		tag_id  INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+		user_id INTEGER NOT NULL,
+		path    TEXT NOT NULL,
+		PRIMARY KEY(tag_id, path)
+	);
+	CREATE INDEX file_tags_path ON file_tags(user_id, path);
+	CREATE TABLE sort_rules(
+		id       INTEGER PRIMARY KEY,
+		user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		folder   TEXT NOT NULL,
+		exts     TEXT NOT NULL DEFAULT '',
+		contains TEXT NOT NULL DEFAULT '',
+		dest     TEXT NOT NULL,
+		enabled  INTEGER NOT NULL DEFAULT 1,
+		moved    INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX sort_rules_user ON sort_rules(user_id);
+	CREATE TABLE sort_settings(
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		enabled INTEGER NOT NULL DEFAULT 0
+	);`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

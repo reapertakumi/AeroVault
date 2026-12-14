@@ -674,5 +674,6 @@ func (s *Server) shareMoved(userID int64, from, to string) {
 		if s.Photos != nil {
 			s.Photos.Move(userID, f, t)
 		}
+		s.othersMoved(userID, f, t)
 	}
 }

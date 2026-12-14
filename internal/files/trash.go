@@ -39,6 +39,11 @@ type Trash struct {
 	db     *sql.DB
 	svc    *Service
 	styles *Styles
+
+	// Follow and Drop, when set, let other per-path data (tags) go to the
+	// trash, come back and be deleted with an item, like folder styles.
+	Follow func(userID int64, from, to string)
+	Drop   func(userID int64, key string)
 }
 
 func NewTrash(db *sql.DB, svc *Service, styles *Styles) *Trash {
@@ -111,6 +116,9 @@ func (t *Trash) Move(userID int64, root, rel string) (*TrashItem, error) {
 	if it.IsDir {
 		t.styles.Move(userID, clean, styleKey(it.ID))
 	}
+	if t.Follow != nil {
+		t.Follow(userID, clean, styleKey(it.ID))
+	}
 	t.svc.InvalidateUsage(userID)
 	return it, nil
 }
@@ -173,6 +181,9 @@ func (t *Trash) Restore(userID int64, root, id string) (string, error) {
 	if it.IsDir {
 		t.styles.Move(userID, styleKey(id), dest)
 	}
+	if t.Follow != nil {
+		t.Follow(userID, styleKey(id), dest)
+	}
 	t.svc.InvalidateUsage(userID)
 	return dest, nil
 }
@@ -202,6 +213,9 @@ func (t *Trash) Delete(userID int64, id string) error {
 	t.db.Exec(`DELETE FROM trash WHERE id=?`, id)
 	if it.IsDir {
 		t.styles.Delete(userID, styleKey(id))
+	}
+	if t.Drop != nil {
+		t.Drop(userID, styleKey(id))
 	}
 	t.svc.InvalidateUsage(userID)
 	return nil

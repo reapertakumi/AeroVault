@@ -25,7 +25,9 @@ import (
 	"github.com/reapertakumi/aerovault/internal/activity"
 	"github.com/reapertakumi/aerovault/internal/alerts"
 	"github.com/reapertakumi/aerovault/internal/auth"
+	"github.com/reapertakumi/aerovault/internal/autosort"
 	"github.com/reapertakumi/aerovault/internal/backup"
+	"github.com/reapertakumi/aerovault/internal/branding"
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/db"
 	"github.com/reapertakumi/aerovault/internal/files"
@@ -34,6 +36,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/photos"
 	"github.com/reapertakumi/aerovault/internal/shares"
+	"github.com/reapertakumi/aerovault/internal/tags"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
 	"github.com/reapertakumi/aerovault/internal/web"
@@ -196,7 +199,7 @@ func main() {
 	go acts.Run(ctx)
 	srv := &web.Server{
 		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(), Activity: acts,
-		Shares: shares.New(database), Photos: photos.New(database), Offsite: off, Alerts: alerts.New(database), Guard: guard.New(database),
+		Shares: shares.New(database), Photos: photos.New(database), Tags: tags.New(database), Brand: branding.New(database), Rules: autosort.New(database), Offsite: off, Alerts: alerts.New(database), Guard: guard.New(database),
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),
 		Updates: update.New(cfg.UpdateRepo, version, cfg.UpdateCheck),

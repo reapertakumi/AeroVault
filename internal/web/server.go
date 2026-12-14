@@ -17,7 +17,9 @@ import (
 	"github.com/reapertakumi/aerovault/internal/activity"
 	"github.com/reapertakumi/aerovault/internal/alerts"
 	"github.com/reapertakumi/aerovault/internal/auth"
+	"github.com/reapertakumi/aerovault/internal/autosort"
 	"github.com/reapertakumi/aerovault/internal/backup"
+	"github.com/reapertakumi/aerovault/internal/branding"
 	"github.com/reapertakumi/aerovault/internal/config"
 	"github.com/reapertakumi/aerovault/internal/dav"
 	"github.com/reapertakumi/aerovault/internal/files"
@@ -26,6 +28,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/offsite"
 	"github.com/reapertakumi/aerovault/internal/photos"
 	"github.com/reapertakumi/aerovault/internal/shares"
+	"github.com/reapertakumi/aerovault/internal/tags"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
 )
@@ -59,6 +62,10 @@ type Server struct {
 	Guard    *guard.Guard
 	Offsite  *offsite.Service
 	Photos   *photos.Store
+	Tags     *tags.Store
+	Brand    *branding.Store
+	Rules    *autosort.Store
+	Sorter   *sorter // made by Handler when Rules is set
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -74,6 +81,13 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.Alerts != nil {
 		s.Store.OnLogin = s.onLogin
+	}
+	if s.Tags != nil {
+		s.Trash.Follow = func(userID int64, from, to string) { s.Tags.Move(userID, from, to) }
+		s.Trash.Drop = func(userID int64, key string) { s.Tags.Gone(userID, key) }
+	}
+	if s.Rules != nil && s.Sorter == nil {
+		s.Sorter = newSorter(s)
 	}
 	static, _ := fs.Sub(staticFS, "static")
 	assets := newAssetStore(static)
@@ -94,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login/passkey/finish", s.handlePasskeyLoginFinish)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/tls/cert", s.handleCert)
+	mux.HandleFunc("GET /api/branding", s.handleBranding)
+	mux.HandleFunc("GET /branding/{which}", s.handleBrandingPicture)
 
 	// Share links (anyone with the link; the handlers check access)
 	mux.HandleFunc("GET /api/s/{token}", s.handleShareMeta)
@@ -172,6 +188,18 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/albums/{id}", a(s.handleAlbumUpdate))
 	mux.Handle("DELETE /api/albums/{id}", a(s.handleAlbumDelete))
 	mux.Handle("POST /api/albums/{id}/items", a(s.handleAlbumItems))
+	mux.Handle("GET /api/tags", a(s.handleTags))
+	mux.Handle("POST /api/tags", a(s.handleTagCreate))
+	mux.Handle("PUT /api/tags/{id}", a(s.handleTagUpdate))
+	mux.Handle("DELETE /api/tags/{id}", a(s.handleTagDelete))
+	mux.Handle("GET /api/tags/{id}/items", a(s.handleTagItems))
+	mux.Handle("POST /api/tags/{id}/items", a(s.handleTagSet))
+	mux.Handle("GET /api/autosort", a(s.handleSortGet))
+	mux.Handle("PUT /api/autosort", a(s.handleSortSet))
+	mux.Handle("POST /api/autosort/rules", a(s.handleRuleCreate))
+	mux.Handle("PUT /api/autosort/rules/{id}", a(s.handleRuleUpdate))
+	mux.Handle("DELETE /api/autosort/rules/{id}", a(s.handleRuleDelete))
+	mux.Handle("POST /api/autosort/rules/{id}/run", a(s.handleRuleRun))
 	mux.Handle("GET /api/search", a(s.handleSearch))
 	mux.Handle("POST /api/uploads", a(s.handleUploadCreate))
 	mux.Handle("GET /api/uploads/{id}", a(s.handleUploadStatus))
@@ -198,6 +226,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/admin/offsite", ad(s.handleOffsiteSet))
 	mux.Handle("POST /api/admin/offsite/test", ad(s.handleOffsiteTest))
 	mux.Handle("POST /api/admin/offsite/run", ad(s.handleOffsiteRun))
+	mux.Handle("PUT /api/admin/branding", ad(s.handleBrandingName))
+	mux.Handle("PUT /api/admin/branding/{which}", ad(s.handleBrandingSet))
+	mux.Handle("DELETE /api/admin/branding/{which}", ad(s.handleBrandingSet))
 	mux.Handle("GET /api/admin/remote-check", ad(s.handleRemoteCheck))
 	mux.Handle("GET /api/admin/speedtest", ad(s.handleSpeedDown))
 	mux.Handle("POST /api/admin/speedtest", ad(s.handleSpeedUp))

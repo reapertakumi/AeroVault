@@ -7,6 +7,10 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 ## [Unreleased]
 
 ### Pi server and web app
+- **More styles**: eight themes (Dark, Light, System, Black for OLED screens, Nord, Forest, Sepia, High contrast), compact or roomy spacing, small or large text, square or round corners. Each folder remembers grid or list and its sort order
+- **Your own name, logo and wallpaper** (Admin): shown in the menu, the browser tab, the sign-in page and on Home
+- **Tags**: label files and folders (like *Taxes* or *Kids*) with coloured tags, from the menu or for many items at once; each tag has its own page in the sidebar. Tags follow items when they are moved or renamed, and to the trash and back
+- **Auto-sort** (Settings, off until you turn it on): rules like "PDFs that land in Downloads go to Documents/<year>", applied a few seconds after a file arrives (web, WebDAV or the apps), with *Sort now* for the files already there
 - **Share links**: share a file or folder with a link, with an optional password, expiry date and download limit; folder links can let visitors upload too. **File requests**: a link where others can only drop files into one of your folders. **Share with other users** of your AeroVault, read-only or with editing. Everything you shared or got is under *Shared*, with view and download counts
 - **Photo albums**: put photos from any folder into albums (*Add to album…*), without copying them. **Photo map**: photos with a location (from the camera's GPS) shown on a map, grouped when they are close
 - **Activity**: a log of what happened to your files (uploads, changes, moves, deletes, shares), from the web, WebDAV and the apps, with filters
@@ -24,6 +28,7 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - Upload folder opens the folder directly in Chrome and Edge and starts uploading while it is still being read; elsewhere the panel says it is reading the folder. The Upload button spins while the file window is open, so it can't be started twice
 - Replacing files that are already there is much faster: each file is sent once (it used to be sent, refused, then sent again)
 - Enter creates the folder or file in *New folder* and the other small dialogs; menus close when you click anywhere else
+- On phones, the ⋮ button of each file in a list is next to the file again (it could end up in a corner of the page)
 
 ### Android app
 - **Choose which photo folders to back up** (Camera, Screenshots, WhatsApp, Downloads...), not only the camera. Other folders go to `Camera/<folder>/<year>/<month>`

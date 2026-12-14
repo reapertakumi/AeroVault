@@ -47,14 +47,15 @@ type usageEntry struct {
 }
 
 type Entry struct {
-	Name     string `json:"name"`
-	IsDir    bool   `json:"isDir"`
-	Size     int64  `json:"size"`
-	ModTime  int64  `json:"mtime"`
-	Color    string `json:"color,omitempty"`    // folders: chosen color
-	Icon     string `json:"icon,omitempty"`     // folders: chosen icon
-	Versions int    `json:"versions,omitempty"` // files: older versions kept
-	Starred  bool   `json:"starred,omitempty"`
+	Name     string  `json:"name"`
+	IsDir    bool    `json:"isDir"`
+	Size     int64   `json:"size"`
+	ModTime  int64   `json:"mtime"`
+	Color    string  `json:"color,omitempty"`    // folders: chosen color
+	Icon     string  `json:"icon,omitempty"`     // folders: chosen icon
+	Versions int     `json:"versions,omitempty"` // files: older versions kept
+	Starred  bool    `json:"starred,omitempty"`
+	Tags     []int64 `json:"tags,omitempty"` // the user's tags on it
 }
 
 func New(dataDir string) (*Service, error) {

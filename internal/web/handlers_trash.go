@@ -139,8 +139,13 @@ func trashErr(w http.ResponseWriter, err error) {
 func (s *Server) styleChildren(userID int64, dir string, entries []files.Entry) {
 	st := s.Styles.Children(userID, dir)
 	vc := s.Versions.Counts(userID, dir)
+	var tg map[string][]int64
+	if s.Tags != nil {
+		tg = s.Tags.Children(userID, dir)
+	}
 	for i := range entries {
 		e := &entries[i]
+		e.Tags = tg[e.Name]
 		if v, ok := st[e.Name]; ok {
 			if e.IsDir {
 				e.Color, e.Icon = v.Color, v.Icon
@@ -166,5 +171,6 @@ func (s *Server) moveStyles(userID int64, from, to string) {
 		if s.Photos != nil {
 			s.Photos.Move(userID, f, t)
 		}
+		s.othersMoved(userID, f, t)
 	}
 }

@@ -232,6 +232,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 				if s.Shares != nil {
 					s.Shares.Gone(u.ID, c)
 				}
+				if s.Tags != nil {
+					s.Tags.Gone(u.ID, c)
+				}
 			}
 			s.act(r, "delete", p, "", 0)
 		}
@@ -449,4 +452,7 @@ func (s *Server) written(userID int64, rel, abs string) {
 	s.Thumbs.Warm(userID, rel, abs)
 	s.Files.Index.Update(userID, rel, abs)
 	go s.notePlace(userID, rel, abs)
+	if s.Sorter != nil {
+		s.Sorter.Written(userID, rel)
+	}
 }
