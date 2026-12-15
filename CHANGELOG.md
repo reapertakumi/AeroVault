@@ -9,6 +9,7 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 ### Pi server and web app
 - **More styles**: eight themes (Dark, Light, System, Black for OLED screens, Nord, Forest, Sepia, High contrast), compact or roomy spacing, small or large text, square or round corners. Each folder remembers grid or list and its sort order
 - **Your own name, logo and wallpaper** (Admin): shown in the menu, the browser tab, the sign-in page and on Home
+- **Old backups are cleaned up everywhere**: unfinished snapshots left by a crash or power cut are deleted, and the optional rclone copy now deletes `history/` folders older than `HISTORY_DAYS` (30 days) instead of growing forever
 - **Tags**: label files and folders (like *Taxes* or *Kids*) with coloured tags, from the menu or for many items at once; each tag has its own page in the sidebar. Tags follow items when they are moved or renamed, and to the trash and back
 - **Auto-sort** (Settings, off until you turn it on): rules like "PDFs that land in Downloads go to Documents/<year>", applied a few seconds after a file arrives (web, WebDAV or the apps), with *Sort now* for the files already there
 - **Share links**: share a file or folder with a link, with an optional password, expiry date and download limit; folder links can let visitors upload too. **File requests**: a link where others can only drop files into one of your folders. **Share with other users** of your AeroVault, read-only or with editing. Everything you shared or got is under *Shared*, with view and download counts

@@ -71,9 +71,11 @@ services:
     environment:
       RCLONE_DEST: "remote:aerovault-backups"
       SYNC_EVERY: "21600"         # seconds between syncs (6 h)
+      HISTORY_DAYS: "30"          # old copies in history/ are deleted after this many days
     entrypoint: ["/bin/sh", "-c"]
     # Mirrors the newest snapshot to <dest>/current. Files changed or deleted since
-    # the last sync are moved to <dest>/history/<snapshot> instead of being lost.
+    # the last sync are moved to <dest>/history/<snapshot> instead of being lost;
+    # history folders older than HISTORY_DAYS are deleted.
     # (Syncing every snapshot would re-upload hard-linked files once per snapshot.)
     command:
       - |
@@ -83,6 +85,13 @@ services:
             rclone sync "/backups/$$latest" "$$RCLONE_DEST/current" \
               --backup-dir "$$RCLONE_DEST/history/$$latest" \
               --transfers 2 --checkers 4 --log-level INFO || echo "rclone sync failed"
+            cutoff=$$(date -u -d "@$$(( $$(date +%s) - $${HISTORY_DAYS:-30} * 86400 ))" +%Y-%m-%d_%H-%M-%S)
+            for old in $$(rclone lsf --dirs-only "$$RCLONE_DEST/history" 2>/dev/null); do
+              old=$${old%/}
+              if expr "$$old" : '[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]_' >/dev/null && [ "$$old" \< "$$cutoff" ]; then
+                rclone purge "$$RCLONE_DEST/history/$$old" && echo "removed old history $$old"
+              fi
+            done
           fi
           sleep "$$SYNC_EVERY"
         done

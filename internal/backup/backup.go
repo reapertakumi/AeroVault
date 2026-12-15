@@ -274,6 +274,17 @@ func (m *Manager) latest() string {
 }
 
 func (m *Manager) prune() {
+	// half-written snapshots left by a crash or power cut
+	if ents, err := os.ReadDir(m.BackupDir); err == nil {
+		for _, e := range ents {
+			if name := e.Name(); e.IsDir() && strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".partial") &&
+				nameRe.MatchString(strings.TrimSuffix(strings.TrimPrefix(name, "."), ".partial")) {
+				if err := os.RemoveAll(filepath.Join(m.BackupDir, name)); err == nil {
+					log.Printf("backup removed unfinished %s", name)
+				}
+			}
+		}
+	}
 	n := m.names()
 	for len(n) > m.Keep {
 		if err := os.RemoveAll(filepath.Join(m.BackupDir, n[0])); err != nil {

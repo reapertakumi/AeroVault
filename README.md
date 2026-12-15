@@ -211,9 +211,9 @@ files/<userID>/...   full copy of every user's files
 
 Files that haven't changed since the previous snapshot are **hard links**, so each snapshot looks like a full copy but only stores what changed. Deleting old snapshots never breaks newer ones. Point `./backups` at a USB drive formatted ext4 for real safety (exFAT works, but without hard links every snapshot is a full copy).
 
-- **Scheduled:** daily at `AV_BACKUP_TIME`, keeping the last `AV_BACKUP_KEEP`
+- **Scheduled:** daily at `AV_BACKUP_TIME`, keeping the last `AV_BACKUP_KEEP` (older snapshots and unfinished ones left by a power cut are deleted)
 - **Manual:** Admin → Backups → *Backup now*. Any snapshot can be downloaded as `.tar.zst`.
-- **Remote (off-site):** put an `rclone.conf` with a remote called `remote` into `./rclone/`, then run `docker compose --profile remote up -d`. Every 6 hours the newest snapshot is mirrored to `remote:aerovault-backups/current`. Files changed or deleted since the last sync are kept under `history/`.
+- **Remote (off-site):** put an `rclone.conf` with a remote called `remote` into `./rclone/`, then run `docker compose --profile remote up -d`. Every 6 hours the newest snapshot is mirrored to `remote:aerovault-backups/current`. Files changed or deleted since the last sync are kept under `history/`; history older than `HISTORY_DAYS` (default 30, set in `docker-compose.yml`) is deleted automatically.
 
 ### Encrypted off-site copy
 

@@ -96,3 +96,19 @@ func sameInode(t *testing.T, a, b string) bool {
 	}
 	return os.SameFile(fa, fb)
 }
+
+func TestPruneRemovesPartial(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{BackupDir: dir, Keep: 7}
+	stale := filepath.Join(dir, ".2026-01-01_00-00-00.partial")
+	other := filepath.Join(dir, ".keepme")
+	os.MkdirAll(filepath.Join(stale, "files"), 0o750)
+	os.MkdirAll(other, 0o750)
+	m.prune()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("unfinished snapshot was not removed")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal("unrelated folder was removed")
+	}
+}
