@@ -20,6 +20,7 @@ type Config struct {
 
 	// HTTPS next to HTTP. With no certificate given, a self-signed one is made
 	// in DataDir/tls on first start.
+	HTTPPublicPort  string   // port people reach plain HTTP on, if Docker maps it elsewhere
 	HTTPSAddr       string   // e.g. ":9999", or "off"
 	HTTPSPublicPort string   // port people reach HTTPS on, if Docker maps it elsewhere
 	TLSCert         string   // your own certificate (PEM), optional
@@ -43,6 +44,7 @@ func Load() (Config, error) {
 		MaxChunk:     int64(envInt("AV_MAX_CHUNK_MB", 64)) << 20,
 
 		HTTPSAddr:       strings.ToLower(env("AV_HTTPS_ADDR", ":9999")),
+		HTTPPublicPort:  env("AV_HTTP_PORT", ""),
 		HTTPSPublicPort: env("AV_HTTPS_PORT", ""),
 		TLSCert:         env("AV_TLS_CERT", ""),
 		TLSKey:          env("AV_TLS_KEY", ""),
@@ -58,6 +60,11 @@ func Load() (Config, error) {
 	}
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		return c, fmt.Errorf("set both AV_TLS_CERT and AV_TLS_KEY, or neither")
+	}
+	if c.HTTPPublicPort == "" {
+		if i := strings.LastIndex(c.Addr, ":"); i >= 0 {
+			c.HTTPPublicPort = c.Addr[i+1:]
+		}
 	}
 	if c.HTTPSPublicPort == "" && c.HTTPSAddr != "off" {
 		if i := strings.LastIndex(c.HTTPSAddr, ":"); i >= 0 {

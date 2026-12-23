@@ -261,3 +261,25 @@ func TestUpdateEndpoint(t *testing.T) {
 		t.Fatalf("%v", i)
 	}
 }
+
+// A device with an old password must not keep the others at the same address
+// from connecting with their app passwords.
+func TestAppPasswordGetsThroughLockout(t *testing.T) {
+	h := newHarness(t)
+	out, code := post(t, h, h.client, "/api/me/app-passwords", `{"name":"Windows drive"}`)
+	if code != 201 {
+		t.Fatalf("create app password: %d %v", code, out)
+	}
+	for range 5 {
+		if s := davAs(t, h, "alice", "old-password"); s != 401 {
+			t.Fatalf("wrong password: %d", s)
+		}
+	}
+	if s := davAs(t, h, "alice", out["password"].(string)); s != 207 {
+		t.Fatalf("app password during a lockout: %d", s)
+	}
+	// the lockout still holds for everything that could be guessed
+	if s := davAs(t, h, "alice", "alice-password"); s != 429 {
+		t.Fatalf("account password during a lockout: %d", s)
+	}
+}

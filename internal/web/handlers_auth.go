@@ -164,6 +164,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		// behind Tailscale/Cloudflare the address in the browser already is the right one
 		out["httpsPort"] = s.Cfg.HTTPSPublicPort
 		out["httpsSelfSigned"] = s.Cfg.TLSCert == ""
+		out["httpPort"] = s.Cfg.HTTPPublicPort
+		out["httpsRedirect"] = s.Cfg.HTTPSRedirect
 	}
 	writeJSON(w, http.StatusOK, out)
 }

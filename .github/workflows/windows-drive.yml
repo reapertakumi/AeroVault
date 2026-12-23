@@ -1,0 +1,29 @@
+name: windows-drive
+
+# Runs the "Use as a drive on Windows" set-up file on a real Windows PC.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - internal/web/static/drive.js
+      - internal/dav/**
+      - .github/drive-test/**
+      - .github/workflows/windows-drive.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drive:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o "$env:RUNNER_TEMP\aerovault.exe" ./cmd/aerovault
+      - run: ./.github/drive-test/test.ps1
+        env:
+          AEROVAULT_EXE: ${{ runner.temp }}\aerovault.exe

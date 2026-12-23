@@ -237,9 +237,10 @@
           <p class="muted small">The smoothest way to work with your vault from a PC: a real drive letter that opens files instantly, keeps recently used files on the PC, uploads in the background and reconnects on its own. It uses the free tools rclone and WinFsp. The set-up file installs them (Windows asks to allow WinFsp once), creates an app password just for this PC, and connects the drive at every sign-in.</p>
           <div class="btnrow">
             <label class="chip"><span class="muted">Drive letter</span><select id="drive-letter"></select></label>
+            <label class="chip"><span class="muted">Connection</span><select id="drive-kind"></select></label>
             <button class="btn primary" id="drive-dl"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Download set-up file</button>
           </div>
-          <p class="muted small">Run the downloaded <code>AeroVault-drive.cmd</code> by double-clicking it. To remove the drive later, delete <b>AeroVault drive</b> from your Startup folder (Win+R → <code>shell:startup</code>) and the app password in Settings.</p>
+          <p class="muted small">Run the downloaded <code>AeroVault-drive.cmd</code> by double-clicking it. If the drive stops working or the address of AeroVault changes, download the file again and run it: it replaces the old drive. To remove the drive, delete <b>AeroVault drive</b> from your Startup folder (Win+R → <code>shell:startup</code>), sign out of Windows and in again, and delete the app password in Settings.</p>
         </div>
         <div class="dav-grid">
           <div class="card">
@@ -925,6 +926,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 <script src="/assets/md.js"></script>
 <script src="/assets/hash.js"></script>
 <script src="/assets/passkey.js"></script>
+<script src="/assets/drive.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

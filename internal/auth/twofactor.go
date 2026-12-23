@@ -339,6 +339,12 @@ func (s *Store) DeleteAppPassword(userID, id int64) error {
 	return affected(res, err)
 }
 
+// IsAppPassword reports whether password is one of username's app passwords.
+func (s *Store) IsAppPassword(username, password, ip string) bool {
+	_, err := s.appPasswordUser(username, password, ip)
+	return err == nil
+}
+
 func (s *Store) appPasswordUser(username, password, ip string) (*User, error) {
 	c := normCode(password)
 	if len(c) != 16 {

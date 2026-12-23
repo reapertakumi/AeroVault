@@ -60,11 +60,15 @@ func (h *Handler) lockSystem(userID int64) webdav.LockSystem {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := h.ClientIP(r)
-	if ok, _ := h.Limiter.Allowed(ip); !ok {
+	user, pass, ok := r.BasicAuth()
+	allowed, _ := h.Limiter.Allowed(ip)
+	// A device with a stale password locks out everyone behind the same
+	// address (behind Docker that can be the whole home). App passwords are
+	// random and too long to guess, so a right one still gets in.
+	if !allowed && !(ok && h.Store.IsAppPassword(user, pass, ip)) {
 		http.Error(w, "too many failed logins, try later", http.StatusTooManyRequests)
 		return
 	}
-	user, pass, ok := r.BasicAuth()
 	if !ok {
 		unauthorized(w)
 		return
@@ -75,7 +79,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
-	h.Limiter.Success(ip)
+	if allowed { // an app password must not lift a lockout
+		h.Limiter.Success(ip)
+	}
 
 	root, err := h.Files.UserRoot(u.ID)
 	if err != nil {

@@ -73,6 +73,7 @@ docker compose pull && docker compose up -d
 | `AV_MAX_CHUNK_MB` | `64` | Max size of one upload chunk request |
 | `AV_HTTPS_ADDR` | `:9999` | HTTPS listen address, or `off` |
 | `AV_HTTPS_PORT` | port of `AV_HTTPS_ADDR` | HTTPS port people use, if Docker maps it to another one |
+| `AV_HTTP_PORT` | port of `AV_ADDR` | HTTP port people use, if Docker maps it to another one |
 | `AV_TLS_HOSTS` | | Extra names and IPs for the self-signed certificate, comma-separated (e.g. `raspberrypi.local,192.168.1.50`) |
 | `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
 | `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
@@ -157,6 +158,7 @@ URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your
 
 - **rclone:** `rclone config` → type `webdav`, vendor `other`, url as above
 - **macOS Finder:** Go → Connect to Server → the URL
+- **Windows drive (easiest):** on the WebDAV page pick a letter and a connection (automatic, HTTPS or HTTP), download the set-up file and double-click it. It mounts AeroVault with rclone, and starts it again if it stops. If the drive no longer connects, download the file again and run it; it replaces the old drive. Its log is `%LOCALAPPDATA%\AeroVault\drive.log`
 - **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate on the WebDAV page (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
 - **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
 

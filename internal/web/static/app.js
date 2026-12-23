@@ -2151,40 +2151,22 @@
     $('rclone-copy').onclick = () => copy(rc);
     const letters = 'VWXYZRSTUPQ'.split('');
     if (!$('drive-letter').options.length) $('drive-letter').replaceChildren(...letters.map((l) => el('option', { value: l }, l + ':')));
-    $('drive-dl').onclick = () => downloadDriveScript(secure ? url : (httpsURL || url), (secure || httpsURL) && meInfo.httpsSelfSigned);
+    const addrs = window.avDrive.addresses(location, meInfo);
+    const kinds = addrs.map((a) => el('option', { value: a.kind }, a.kind.toUpperCase() + ' only'));
+    if (addrs.length > 1) kinds.unshift(el('option', { value: '' }, 'Automatic (HTTPS, else HTTP)'));
+    const kind = $('drive-kind').value;
+    $('drive-kind').replaceChildren(...kinds);
+    if (addrs.length > 1 && addrs.some((a) => a.kind === kind)) $('drive-kind').value = kind;
+    $('drive-dl').onclick = () => downloadDriveScript(addrs.filter((a) => !$('drive-kind').value || a.kind === $('drive-kind').value));
   }
-  async function downloadDriveScript(url, selfSigned) {
-    let pw;
+  async function downloadDriveScript(urls) {
+    let password;
     try {
       const d = await api('POST', '/api/me/app-passwords', { name: 'Windows drive (' + new Date().toLocaleDateString() + ')' });
-      pw = d.password;
+      password = d.password;
     } catch (e) { return toast(e.message, true); }
-    const L = $('drive-letter').value;
-    const flags = '--vfs-cache-mode full --vfs-cache-max-size 20G --vfs-cache-max-age 720h --dir-cache-time 30s --network-mode --volname AeroVault' + (selfSigned ? ' --no-check-certificate' : '');
-    const lines = [
-      '@echo off',
-      'setlocal',
-      'title AeroVault drive set-up',
-      'echo Setting up drive ' + L + ': for AeroVault (' + url + ')',
-      'echo.',
-      'echo Installing rclone and WinFsp. Windows may ask for permission...',
-      'winget install -e --id Rclone.Rclone --accept-source-agreements --accept-package-agreements --silent',
-      'winget install -e --id WinFsp.WinFsp --accept-source-agreements --accept-package-agreements --silent',
-      'set "RC=%LOCALAPPDATA%\\Microsoft\\WinGet\\Links\\rclone.exe"',
-      'if not exist "%RC%" for /f "delims=" %%i in (\'where rclone 2^>nul\') do set "RC=%%i"',
-      'if not exist "%RC%" (echo rclone was not found. Install it from rclone.org and run this file again. & pause & exit /b 1)',
-      '"%RC%" config create aerovault webdav url=' + url + ' vendor=other user=' + me.username + ' pass=' + pw + ' --obscure >nul',
-      'if errorlevel 1 (echo Could not save the connection. & pause & exit /b 1)',
-      '"%RC%" lsd aerovault: ' + (selfSigned ? '--no-check-certificate ' : '') + '>nul 2>&1',
-      'if errorlevel 1 (echo Could not reach AeroVault at ' + url + '. Check that this PC is on the same network, then run this file again. & pause & exit /b 1)',
-      'set "VBS=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AeroVault drive.vbs"',
-      '> "%VBS%" echo CreateObject("WScript.Shell").Run """%RC%"" mount aerovault: ' + L + ': ' + flags + '", 0, False',
-      'start "" wscript "%VBS%"',
-      'echo.',
-      'echo Done. Your files appear as drive ' + L + ': in a few seconds, and again at every sign-in.',
-      'pause',
-    ];
-    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'application/octet-stream' });
+    const text = window.avDrive.script({ urls, letter: $('drive-letter').value, username: me.username, password });
+    const blob = new Blob([text], { type: 'application/octet-stream' });
     const a = el('a', { href: URL.createObjectURL(blob), download: 'AeroVault-drive.cmd' });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);

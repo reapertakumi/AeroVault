@@ -21,6 +21,8 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - **Encrypted off-site copy**: each backup is also copied, encrypted on the Pi, to any S3-compatible storage (Backblaze B2, Wasabi, Cloudflare R2, MinIO...). Only changed files are sent, and `aerovault offsite-restore` gets everything back on a new Pi
 - **Extract here** for zip files (safe against zip bombs and paths that escape the folder) and **bulk rename** (find and replace, regular expressions, numbering, upper/lower case, with a preview)
 - **Use as a drive on Windows**: one downloadable script that sets AeroVault up as a drive letter with rclone, cached and fast, started with Windows
+- **Windows drive connects over HTTP or HTTPS**: choose one, or let the set-up file try HTTPS and then HTTP. It says why it can't connect, replaces an older AeroVault drive instead of clashing with it, starts the drive again if it stops, and recovers sooner after sleep or a lost connection
+- Fixed: a device with an old password could lock every other device at the same address out of WebDAV; app passwords now still work
 - Paste files or screenshots (Ctrl+V) to upload them into the open folder
 - Faster: the web app's files are sent compressed and cached by the browser, very big folders load in pages, and WebDAV listings are lighter
 - **Uploads are checked**: when everything is uploaded, each file is compared with the original on your computer (size and content hash). Missing, cut-short or changed files are listed with *Upload again*
