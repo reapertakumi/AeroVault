@@ -1,6 +1,7 @@
 # Runs the Windows drive set-up file against a real AeroVault: HTTPS, HTTP,
 # falling back, replacing an old drive, and coming back after a crash or outage.
 $ErrorActionPreference = 'Stop'
+$n = 0
 $here = $PSScriptRoot
 $tmp = Join-Path $env:RUNNER_TEMP 'drive'
 New-Item -ItemType Directory -Force "$tmp\data", "$tmp\backups" | Out-Null
@@ -26,10 +27,18 @@ function New-Password {
   Invoke-RestMethod "$api/me/app-passwords" -Method Post -Headers $hdr -WebSession $web -ContentType 'application/json' -Body '{"name":"drive"}'
 }
 function Run-Setup($pw, [string[]]$urls) {
+  $script:n++
   node "$here\make.js" "$tmp\AeroVault-drive.cmd" V alice $pw @urls
-  $script:out = cmd /c "`"$tmp\AeroVault-drive.cmd`" <nul 2>&1" | Out-String
-  $script:code = $LASTEXITCODE
+  # Not through a pipe: the drive it starts would hold the pipe open for ever.
+  Set-Content "$tmp\run.cmd" "@call `"$tmp\AeroVault-drive.cmd`" <nul >`"$tmp\out$n.txt`" 2>&1`r`n@exit %errorlevel%"
+  $p = Start-Process cmd -ArgumentList '/c', "$tmp\run.cmd" -PassThru -WindowStyle Hidden
+  $null = $p.Handle # keeps ExitCode available
+  $done = $p.WaitForExit(240000)
+  $fs = [IO.File]::Open("$tmp\out$n.txt", 'Open', 'Read', 'ReadWrite')
+  $script:out = (New-Object IO.StreamReader $fs).ReadToEnd(); $fs.Close()
   Write-Host $out
+  if (-not $done) { throw 'the set-up file did not finish' }
+  $script:code = $p.ExitCode
 }
 function Check-Drive($name) {
   # through the drive to the server, and from the server to the drive

@@ -17,7 +17,7 @@ permissions:
 jobs:
   drive:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
