@@ -58,7 +58,8 @@ const back = async () => { sh('input keyevent BACK'); await nap(700); };
 const top = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*?([\w.]+\/[\w.]+)/) || [])[1] || '';
 const crashed = () => { // only the app: uiautomator itself falls over now and then
   const l = sh('logcat -d -b crash').split('\n'), i = l.findIndex((x) => x.includes('Process: ' + APP));
-  return i < 0 ? '' : l.slice(Math.max(0, i - 1), i + 12).join('\n');
+  const hung = sh('logcat -d -b all').split('\n').filter((x) => x.includes('ANR in ' + APP));
+  return i < 0 ? hung.join('\n') : l.slice(Math.max(0, i - 1), i + 12).join('\n');
 };
 
 // ---------- the page inside the app ----------
