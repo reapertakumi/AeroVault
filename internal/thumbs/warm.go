@@ -2,6 +2,7 @@ package thumbs
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -117,6 +118,8 @@ func (s *Service) RunWarmer(ctx context.Context, roots func() map[int64]string, 
 		}
 		if _, err := s.get(j.userID, j.rel, j.abs, fi, Thumb, false); err == nil {
 			s.warm.made.Add(1)
+		} else if errors.Is(err, ErrLater) {
+			time.AfterFunc(time.Minute, func() { s.Warm(j.userID, j.rel, j.abs) })
 		}
 	}
 }

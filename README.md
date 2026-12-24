@@ -213,7 +213,7 @@ One video is worked on at a time, at low priority and with at most 80% of one CP
 | Captions, saved in 1080p | 120-260 MB |
 | Captions on a 4K video, saved in 4K | 320-400 MB |
 
-A trim without captions encodes nothing. The compose file has `mem_limit: 1g`, which leaves room for all of them. The image brings its own small ffmpeg (`scripts/build-ffmpeg.sh`); `AV_FFMPEG` points to another one, and `AV_FFMPEG=off` turns this off.
+A trim without captions encodes nothing. With `mem_limit: 256m` every video can be converted for playing and 1080p ones get captions; captions on 4K videos need `512m`. The compose file has `1g`, which leaves room for more. The image brings its own small ffmpeg (`scripts/build-ffmpeg.sh`); `AV_FFMPEG` points to another one, and `AV_FFMPEG=off` turns this off.
 
 ## Icons
 

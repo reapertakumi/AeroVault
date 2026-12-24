@@ -50,6 +50,8 @@ var (
 	ErrUnsupported = errors.New("no thumbnail for this file")
 	// ErrNoPoster means no browser-captured video poster has been stored yet.
 	ErrNoPoster = errors.New("no poster yet")
+	// ErrLater is what Poster says when it can't take one just now.
+	ErrLater = errors.New("try again later")
 )
 
 // Kind classifies a file name for the UI and for thumbnailing.
@@ -197,6 +199,9 @@ func (s *Service) videoPoster(p, abs string, waiting bool) (string, error) {
 	b, err := s.Poster(abs)
 	if _, serr := os.Stat(p); serr == nil {
 		return p, nil // the browser was quicker
+	}
+	if errors.Is(err, ErrLater) {
+		return "", fmt.Errorf("%w: %w", ErrNoPoster, ErrLater)
 	}
 	if err != nil {
 		s.noPoster.Store(p, true)

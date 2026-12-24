@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,10 +46,11 @@ const (
 
 var (
 	ErrNoFFmpeg = errors.New("this server has no ffmpeg, so it can't change videos")
-	ErrMemory   = errors.New("the server ran out of memory for this video: give the container more (mem_limit in docker-compose.yml, 1g is enough)")
+	ErrMemory   = errors.New("the server ran out of memory for this video: give the container more (mem_limit in docker-compose.yml, 512m is enough)")
 	ErrUnread   = errors.New("this video can't be read")
 	ErrBusy     = errors.New("too many videos are waiting already")
 	ErrNoJob    = errors.New("no such job")
+	ErrLater    = errors.New("a big video is being converted: ask again later")
 )
 
 // Service runs ffmpeg and keeps the copies made for playing.
@@ -59,6 +61,7 @@ type Service struct {
 
 	run    chan struct{} // one long job at a time
 	poster chan struct{} // and one still picture
+	pixels atomic.Int64  // of the video being encoded, 0: none is
 	share  float64       // percent of a CPU core a long job may use, 0: no limit
 
 	mu   sync.Mutex
@@ -333,8 +336,40 @@ func (s *Service) Cancel(user int64, id string) error {
 
 // ---- ffmpeg ----
 
+// Reading a video of more pixels than this takes so much memory that nothing
+// else is read next to it (4K; not 1080p).
+const bigPixels = 2_500_000
+
+// encoding says that a video is being encoded from now on, waits for a still
+// picture that is being taken, and returns what to call at the end.
+func (s *Service) encoding(i Info) func() {
+	s.pixels.Store(int64(i.W * i.H))
+	s.poster <- struct{}{}
+	<-s.poster
+	return func() { s.pixels.Store(0) }
+}
+
 // exec runs ffmpeg with args and reports how far it is, of total seconds.
+// When the system stopped it for want of memory (someone signed in or opened
+// big photos just then) it tries again.
 func (s *Service) exec(ctx context.Context, total float64, progress func(float64), args ...string) error {
+	for try := 1; ; try++ {
+		err := s.execOnce(ctx, total, progress, args...)
+		if err != ErrMemory || try == 3 {
+			return err
+		}
+		log.Printf("video: ffmpeg was stopped because memory ran out, trying again")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(retryAfter):
+		}
+	}
+}
+
+var retryAfter = 5 * time.Second
+
+func (s *Service) execOnce(ctx context.Context, total float64, progress func(float64), args ...string) error {
 	args = append([]string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats"}, args...)
 	cmd := exec.CommandContext(ctx, s.bin, args...)
 	cmd.WaitDelay = 5 * time.Second
@@ -472,6 +507,7 @@ func (s *Service) Play(user int64, abs string) (Status, error) {
 		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 			return nil, err
 		}
+		defer s.encoding(i)()
 		w, h := i.OutSize(playEdge)
 		tmp := out + ".part"
 		defer os.Remove(tmp)
@@ -546,6 +582,7 @@ func (s *Service) Edit(user int64, e Edit, place func(tmp string) (any, error)) 
 				args = append(args, "-tag:v", "hvc1") // Safari wants it
 			}
 		} else {
+			defer s.encoding(i)()
 			w, h := i.OutSize(e.Edge)
 			g := fmt.Sprintf("[0:v:0]scale=%d:%d:flags=bicubic,setsar=1,format=yuv420p[v0]", w, h)
 			for n, c := range e.Captions {
@@ -599,7 +636,8 @@ func writeRaw(p string, b []byte) (size string, err error) {
 
 func sec(v float64) string { return strconv.FormatFloat(v, 'f', 3, 64) }
 
-// Poster takes a still picture (JPEG, up to 640 px) from a video.
+// Poster takes a still picture (JPEG, up to 640 px) from a video. It is
+// ErrLater when that would need too much memory next to one being encoded.
 func (s *Service) Poster(abs string) ([]byte, error) {
 	if !s.OK() {
 		return nil, ErrNoFFmpeg
@@ -611,6 +649,9 @@ func (s *Service) Poster(abs string) ([]byte, error) {
 	i, err := s.Probe(ctx, abs)
 	if err != nil {
 		return nil, err
+	}
+	if px := s.pixels.Load(); px > 0 && max(px, int64(i.W*i.H)) > bigPixels {
+		return nil, ErrLater
 	}
 	cmd := exec.CommandContext(ctx, s.bin, "-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "1",
 		"-ss", sec(min(1, i.Duration/3)), "-format_whitelist", formats, "-i", "file:"+abs, "-map", "0:v:0", "-frames:v", "1",

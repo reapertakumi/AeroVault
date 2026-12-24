@@ -102,7 +102,13 @@ func (s *Server) Handler() http.Handler {
 		s.Sorter = newSorter(s)
 	}
 	if s.Video.OK() {
-		s.Thumbs.Poster = s.Video.Poster
+		s.Thumbs.Poster = func(abs string) ([]byte, error) {
+			b, err := s.Video.Poster(abs)
+			if errors.Is(err, video.ErrLater) {
+				err = thumbs.ErrLater
+			}
+			return b, err
+		}
 	}
 	static, _ := fs.Sub(staticFS, "static")
 	assets := newAssetStore(static)
