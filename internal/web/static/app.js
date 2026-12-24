@@ -157,6 +157,21 @@
       ...dots, el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')));
   }
 
+  // ---------- coming and going ----------
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  // reveal shows or hides a floating panel; .closing plays its way out first
+  function reveal(node, on) {
+    const shown = !node.classList.contains('hidden') && !node.classList.contains('closing');
+    if (on === shown) return;
+    clearTimeout(node._leave);
+    node.classList.remove('closing');
+    if (on || calm.matches) { node.classList.toggle('hidden', !on); return; }
+    node.classList.add('closing');
+    node._leave = setTimeout(() => { node.classList.add('hidden'); node.classList.remove('closing'); }, 190);
+  }
+  const isOpen = (node) => !node.classList.contains('hidden') && !node.classList.contains('closing');
+  document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show :active with a listener
+
   // ---------- toasts / api / modal ----------
   // action: { label, run } adds a button, e.g. Undo after a delete
   function toast(msg, isErr, action) {
@@ -164,7 +179,7 @@
     if (action) t.append(el('button', { class: 't-act', onclick: () => { t.remove(); action.run(); } }, action.label));
     for (const o of $('toasts').children) if (!action && o.textContent === msg) o.remove();
     $('toasts').append(t);
-    setTimeout(() => t.remove(), action ? 8000 : isErr ? 5000 : 3000);
+    setTimeout(() => { t.classList.add('closing'); setTimeout(() => t.remove(), 190); }, action ? 8000 : isErr ? 5000 : 3000);
   }
 
   async function api(method, url, body) {
@@ -219,34 +234,49 @@
 
   // ---------- context menu ----------
   let menuAnchor = null; // the button that opened the menu: clicking it again closes it
+  // On phones the menu is a sheet from the bottom, over a dimmed page.
+  const sheet = matchMedia('(max-width: 760px)');
+  const setAnchor = (a) => {
+    menuAnchor = a || null;
+    for (const id of ['tab-more', 'tab-add']) $(id).classList.toggle('on', a === $(id));
+  };
   function openMenu(x, y, items, anchor) {
     const m = $('menu');
-    menuAnchor = anchor || null;
-    $('tab-more').classList.toggle('on', anchor === $('tab-more'));
+    setAnchor(anchor);
     m.replaceChildren(...items.filter(Boolean).map((it) => it === '-' ? el('hr') :
       el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
-    m.classList.remove('hidden');
-    const r = m.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
-    m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    reveal(m, true);
+    reveal($('shade'), true);
+    m.style.touchAction = sheet.matches && m.scrollHeight <= m.clientHeight ? 'none' : ''; // a swipe on it must not move the page
+    if (sheet.matches) return;
+    const w = m.offsetWidth, h = m.offsetHeight; // not the rect: the menu is still growing
+    m.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
   }
-  const menuOpen = () => !$('menu').classList.contains('hidden');
-  const closeMenu = () => { $('menu').classList.add('hidden'); $('tab-more').classList.remove('on'); menuAnchor = null; };
+  const menuOpen = () => isOpen($('menu'));
+  const closeMenu = () => { reveal($('menu'), false); reveal($('shade'), false); setAnchor(null); };
   function menuFrom(btn, items) {
     if (menuOpen() && menuAnchor === btn) return closeMenu();
     const r = btn.getBoundingClientRect();
     openMenu(r.left, r.bottom + 6, items, btn);
   }
-  // any click or tap outside the menu closes it (capture: nothing can swallow it)
+  // A sheet stays until you tap outside it: swiping, scrolling or the address
+  // bar sliding away leave it open.
+  let shadeAt = null; // browsers swallow the click of a tap right after a swipe, so watch the finger
+  $('shade').onpointerdown = (e) => { shadeAt = e.isPrimary ? [e.clientX, e.clientY] : null; };
+  $('shade').onpointerup = (e) => { if (shadeAt && Math.hypot(e.clientX - shadeAt[0], e.clientY - shadeAt[1]) < 10) closeMenu(); shadeAt = null; };
+  $('shade').onclick = closeMenu;
+  $('tabbar').addEventListener('click', (e) => { if (!(menuAnchor && menuAnchor.contains(e.target))) closeMenu(); }, true);
+  // With a mouse any press or scroll outside closes the menu (capture: nothing can swallow it)
   document.addEventListener('pointerdown', (e) => {
-    if ($('menu').contains(e.target) || (menuAnchor && menuAnchor.contains(e.target))) return;
+    if (sheet.matches || $('menu').contains(e.target) || (menuAnchor && menuAnchor.contains(e.target))) return;
     closeMenu();
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) closeMenu(); }, true);
   $('menu').addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('blur', closeMenu);
-  addEventListener('scroll', (e) => { if (e.target !== $('menu')) closeMenu(); }, true);
-  addEventListener('resize', closeMenu);
+  addEventListener('blur', () => { if (!sheet.matches) closeMenu(); });
+  addEventListener('scroll', (e) => { if (!sheet.matches && e.target !== $('menu')) closeMenu(); }, true);
+  addEventListener('resize', () => { if (!sheet.matches) closeMenu(); });
 
   // ---------- session ----------
   let meInfo = {};
@@ -333,7 +363,6 @@
 
   // The mark behind the chosen item (sidebar, tabs, segmented buttons) slides
   // to the next one. It watches the classes, so nothing else has to call it.
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   function glide(box) {
     const g = el('i', { class: 'glider', 'aria-hidden': 'true' });
     box.classList.add('glides');
@@ -470,7 +499,7 @@
   // Big folders are drawn a page at a time as you scroll, so a folder with
   // thousands of files opens at once and scrolls smoothly.
   const PAGE = 240;
-  let drawn = 0, moreObs = null, drawInto = null;
+  let drawn = 0, moreObs = null, drawInto = null, drawnPlace = '';
   function drawItems(box) {
     drawn = Math.min(shown.length, PAGE);
     if (mode === 'grid') { // folders first as cards, then the files
@@ -483,6 +512,14 @@
       drawInto = (list) => box.append(...list.map(row));
     }
     drawInto(shown.slice(0, drawn));
+    // another folder or layout: the first items come in one after the other
+    const place = cwd + mode;
+    if (place !== drawnPlace) {
+      drawnPlace = place;
+      box.classList.add('enter');
+      clearTimeout(box._enter);
+      box._enter = setTimeout(() => box.classList.remove('enter'), 600);
+    }
     if (moreObs) moreObs.disconnect();
     document.querySelectorAll('.more-items').forEach((n) => n.remove());
     if (drawn < shown.length) {
@@ -512,7 +549,7 @@
     const k = kindOf(f.name);
     if (k === 'video') {
       if (!container.classList.contains('mini')) container.append(el('span', { class: 'play' }, icon('play')));
-      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p });
       img.onload = () => img.classList.add('ok');
       img.onerror = () => { img.remove(); queuePoster(p, f, container); };
       img.src = thumbURL(p, f.mtime);
@@ -524,7 +561,7 @@
     if (THUMBABLE.includes(e)) src = thumbURL(p, f.mtime);
     else if (BROWSER_IMG.includes(e) && f.size < 15e6) src = contentURL(p);
     if (!src) return;
-    const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+    const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p });
     img.onload = () => img.classList.add('ok');
     img.onerror = () => {
       // thumbnail failed (e.g. too big to decode on the Pi): let the browser try the original
@@ -678,7 +715,7 @@
   }
   function updateSelbar() {
     const on = view === 'files' && selected.size > 0;
-    $('selbar').classList.toggle('hidden', !on);
+    reveal($('selbar'), !!on);
     $('items').classList.toggle('selecting', on);
     if (!on) return;
     $('sel-count').textContent = selected.size + ' selected';
@@ -989,7 +1026,7 @@
   // Ctrl+V with a screenshot or copied files uploads them into the open folder.
   document.addEventListener('paste', (e) => {
     if (view !== 'files' || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
-    if (!$('editor').classList.contains('hidden') || !$('viewer').classList.contains('hidden')) return;
+    if (isOpen($('editor')) || isOpen($('viewer'))) return;
     const list = [...(e.clipboardData ? e.clipboardData.files : [])];
     if (!list.length) return;
     e.preventDefault();
@@ -1004,8 +1041,8 @@
 
   // ---------- keyboard ----------
   document.addEventListener('keydown', (e) => {
-    if (!$('editor').classList.contains('hidden')) return editorKey(e);
-    if (!$('viewer').classList.contains('hidden')) return viewerKey(e);
+    if (isOpen($('editor'))) return editorKey(e);
+    if (isOpen($('viewer'))) return viewerKey(e);
     if (document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     if (view !== 'files') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); shown.forEach((f) => selected.add(join(cwd, f.name))); refreshSel(); }
@@ -1228,7 +1265,7 @@
   async function capturePoster({ p, container }) {
     const blob = await grabFrame(contentURL(p));
     if (!blob) return;
-    const img = el('img', { alt: '', draggable: 'false' });
+    const img = el('img', { alt: '', draggable: 'false', 'data-of': p });
     img.onload = () => img.classList.add('ok');
     img.src = URL.createObjectURL(blob);
     if (container.isConnected) container.append(img);
@@ -1558,22 +1595,158 @@
   // ---------- viewer ----------
   let vItems = [];
   let vIndex = 0;
+  const EASE = 'cubic-bezier(.2, .8, .2, 1)';
+  const VIDEO_WAIT = 280; // the film loads once the picture has landed
+  let flying = null, pressed = null, vMedia = null, peek = null;
+  document.addEventListener('click', (e) => { pressed = e.target; }, true);
+
+  // The preview of an item on the page behind, if you can see it: the picture
+  // grows out of it and goes back into it.
+  function thumbOf(path) {
+    const near = pressed && pressed.isConnected && pressed.closest('.tile, .ph, .row, .map-pin');
+    const seen = (i) => {
+      if (!i || !i.naturalWidth || !i.offsetWidth) return false;
+      const r = i.getBoundingClientRect();
+      return r.bottom > 60 && r.top < innerHeight - 20 && r.right > 0 && r.left < innerWidth;
+    };
+    const all = [...document.querySelectorAll(`#content img[data-of="${CSS.escape(path)}"]`)].filter(seen);
+    if (near && near.classList.contains('map-pin')) { const i = near.querySelector('img'); return seen(i) ? i : null; }
+    return all.find((i) => near && near.contains(i)) || all[0] || null;
+  }
+  // fly moves a picture between its thumbnail and its place on the stage. The
+  // frame and the picture in it are only scaled, which the graphics chip does
+  // by itself, and the crop of the thumbnail opens up on the way.
+  function fly(pic, from, to, big, done) {
+    const box = el('div', { class: 'v-fly' }, pic);
+    box.style.width = big.width + 'px';
+    box.style.height = big.height + 'px';
+    const outer = [], inner = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = 1 - (1 - i / 20) ** 3, at = (k) => from[k] + (to[k] - from[k]) * t;
+      const sx = at('width') / big.width, sy = at('height') / big.height, k = Math.max(sx, sy);
+      outer.push({ transform: `translate(${at('left')}px, ${at('top')}px) scale(${sx}, ${sy})` });
+      inner.push({ transform: `scale(${k / sx}, ${k / sy})` });
+    }
+    $('viewer').append(box);
+    const o = { duration: 280, easing: 'linear', fill: 'both' };
+    const a = box.animate(outer, o);
+    pic.animate(inner, o);
+    let over = false;
+    const end = () => { if (over) return; over = true; if (flying === end) flying = null; done(); box.remove(); };
+    a.onfinish = end;
+    flying = end;
+  }
+  const land = () => { if (flying) flying(); };
+
   function openViewer(items, index) {
     if (index < 0) return;
+    land();
+    const v = $('viewer');
     vItems = items;
     vIndex = index;
-    $('viewer').classList.remove('hidden');
-    $('viewer').focus();
+    const thumb = calm.matches ? null : thumbOf(items[index].path);
+    const from = thumb && thumb.getBoundingClientRect();
+    // without its scrollbar the page would jump to the right
+    document.body.style.paddingRight = innerWidth - document.documentElement.clientWidth + 'px';
     document.body.style.overflow = 'hidden';
-    renderViewer();
+    reveal(v, true);
+    v.focus({ preventScroll: true });
+    renderViewer(thumb);
+    const node = vMedia;
+    if (!thumb || !node || !node.classList.contains('sized')) return;
+    const to = node.getBoundingClientRect();
+    if (!to.width || !to.height) return;
+    node.style.animation = 'none';
+    node.style.visibility = 'hidden';
+    thumb.style.visibility = 'hidden';
+    fly(el('img', { alt: '', src: thumb.currentSrc || thumb.src }), from, to, to, () => { node.style.visibility = ''; thumb.style.visibility = ''; });
   }
   function closeViewer() {
-    zoomStart(null);
-    $('viewer').classList.add('hidden');
-    $('v-stage').replaceChildren();
+    const v = $('viewer');
+    if (!isOpen(v)) return;
+    land();
+    const node = vMedia, f = vItems[vIndex];
+    const from = node && node.isConnected && node.getBoundingClientRect();
     document.body.style.overflow = '';
+    document.body.style.paddingRight = '';
+    const thumb = f && from && from.width && node.classList.contains('sized') && !calm.matches ? thumbOf(f.path) : null;
+    let pic = null;
+    if (thumb) {
+      if (node.tagName === 'VIDEO' && node.readyState >= 2 && node.videoWidth) { // the frame you stopped at
+        const k = Math.min(1, 960 / Math.max(node.videoWidth, node.videoHeight));
+        pic = el('canvas', { width: Math.round(node.videoWidth * k), height: Math.round(node.videoHeight * k) });
+        try { pic.getContext('2d').drawImage(node, 0, 0, pic.width, pic.height); } catch { pic = null; }
+      }
+      if (!pic) pic = el('img', { alt: '', src: node.tagName === 'IMG' && node.complete && node.naturalWidth ? node.currentSrc : thumb.currentSrc });
+    }
+    const stage = $('v-stage');
+    zoomStart(null);
+    vMedia = peek = null;
+    if (node && node.pause) node.pause();
+    if (!pic && !calm.matches) { // no preview to go back to: fade away
+      reveal(v, false);
+      setTimeout(() => { if (!isOpen(v)) stage.replaceChildren(); }, 180);
+      return;
+    }
+    stage.replaceChildren();
+    reveal(v, false);
+    if (!pic) return;
+    clearTimeout(v._leave); // hidden when the picture has landed
+    thumb.style.visibility = 'hidden';
+    fly(pic, from, thumb.getBoundingClientRect(), from, () => {
+      thumb.style.visibility = '';
+      v.classList.add('hidden');
+      v.classList.remove('closing');
+    });
   }
-  function renderViewer() {
+
+  // The size of a picture follows from its shape (--ar) and the stage, so it is
+  // right from the first moment, whatever has loaded, and when the phone turns.
+  function shape(node, w, h, max) {
+    if (!w || !h) return;
+    node.style.setProperty('--ar', w / h);
+    node.style.setProperty('--max', max ? max + 'px' : '100cqw');
+    node.classList.add('sized');
+  }
+  // picture makes the element for a photo: the thumbnail is its background until
+  // the sharp one is decoded, so nothing blinks or changes size.
+  function picture(f, thumb) {
+    const p = f.path, e = ext(f.name);
+    const node = el('img', { alt: '', draggable: 'false', decoding: 'async' });
+    node._f = f;
+    const small = THUMBABLE.includes(e) && e !== 'gif';
+    const spin = node._spin = el('div', { class: 'spinner' });
+    const under = (i) => {
+      if (node._sharp) return;
+      // a thumbnail smaller than thumbnails get is the whole picture
+      shape(node, i.naturalWidth, i.naturalHeight, small && Math.max(i.naturalWidth, i.naturalHeight) >= 480 ? 0 : i.naturalWidth);
+      node.style.backgroundImage = `url("${i.currentSrc || i.src}")`;
+    };
+    if (thumb) under(thumb);
+    else if (small) { const t = new Image(); t.onload = () => under(t); t.src = thumbURL(p, f.mtime); }
+    node.onload = () => {
+      node._sharp = true;
+      const w = node.naturalWidth, h = node.naturalHeight;
+      if (!node._full) {
+        const was = node.isConnected && node.offsetWidth;
+        shape(node, w || 1000, h || 1000, w);
+        const now = was && node.offsetWidth; // a picture smaller than the screen settles to its own size
+        if (now && Math.abs(was / now - 1) > 0.02 && !calm.matches) node.animate([{ scale: was / now }, { scale: 1 }], { duration: 220, easing: EASE });
+      }
+      node.decode().catch(() => {}).then(() => { node.style.backgroundImage = ''; node.alt = f.name; spin.remove(); });
+    };
+    node.onerror = () => {
+      if (small && !node._again) { node._again = true; node.src = contentURL(p); return; } // too big for the Pi
+      spin.remove();
+      const card = fileCard(f, p, 'This image format cannot be shown in your browser.');
+      node._card = card;
+      if (node.isConnected) node.replaceWith(card);
+      if (vMedia === node) { land(); vMedia = card; zoomStart(null); }
+    };
+    node.src = small ? thumbURL(p, f.mtime, true) : contentURL(p);
+    return node;
+  }
+  function renderViewer(thumb) {
     zoomStart(null);
     const f = vItems[vIndex];
     if (!f) return closeViewer();
@@ -1593,38 +1766,32 @@
     const e = ext(f.name);
     let node;
     if (k === 'image') {
-      const spin = el('div', { class: 'spinner' });
-      if (THUMBABLE.includes(e) && e !== 'gif') {
-        // show the small thumbnail at once, swap in the big preview when it lands
-        node = el('img', { alt: f.name, class: 'lo', draggable: 'false', src: thumbURL(p, f.mtime) });
-        const big = new Image();
-        big.onload = () => { if (node.isConnected) { node.src = big.src; node.classList.remove('lo'); spin.remove(); } };
-        big.onerror = () => { big.onerror = null; big.src = contentURL(p); };
-        big.src = thumbURL(p, f.mtime, true);
-        node.onerror = () => { node.onerror = null; node.src = contentURL(p); };
-      } else {
-        node = el('img', { alt: f.name, draggable: 'false', src: contentURL(p) });
-        node.onload = () => spin.remove();
-        node.onerror = () => { spin.remove(); node.replaceWith(fileCard(f, p, 'This image format cannot be shown in your browser.')); };
-      }
-      stage.replaceChildren(spin, node);
-      zoomStart(node, f);
-      preloadNeighbour(vIndex + 1);
+      node = peek && peek._f === f ? peek : picture(f, thumb);
+      peek = null;
+      if (node._card) node = node._card;
+      stage.replaceChildren(...(node._sharp || !node._spin ? [] : [node._spin]), node);
+      vMedia = node;
+      if (node.tagName === 'IMG') zoomStart(node, f);
+      setTimeout(() => { if (vMedia === node) { preloadNeighbour(vIndex + 1); preloadNeighbour(vIndex - 1); } }, 400);
       return;
     }
+    peek = null;
     if (k === 'video') {
-      node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumbURL(p, f.mtime) });
-      node.src = contentURL(p);
+      node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumb ? thumb.currentSrc || thumb.src : thumbURL(p, f.mtime) });
+      if (thumb) shape(node, thumb.naturalWidth, thumb.naturalHeight, 1400);
       node.onerror = () => node.replaceWith(fileCard(f, p, 'Your browser cannot play this video format. Download it to play it in VLC or another player.'));
       // A browser without an HEVC (H.265) decoder plays the sound but no picture:
       // iPhones record HEVC by default, so say what is going on instead of a black box.
       const vid = node;
+      vid.addEventListener('loadedmetadata', () => shape(vid, vid.videoWidth, vid.videoHeight, 1400));
+      setTimeout(() => { if (vid.isConnected && vMedia === vid) vid.src = contentURL(p); }, thumb && !calm.matches ? VIDEO_WAIT : 0);
       vid.addEventListener('loadeddata', () => {
         if (vid.videoWidth || !vid.isConnected) return;
         const note = el('div', { class: 'v-note' }, icon('info'), el('div', {},
           el('b', {}, 'This browser can\u2019t show the picture of this video.'),
           el('div', {}, 'It is most likely HEVC (H.265), the format iPhones record in by default. Safari, and Chrome or Edge on computers with hardware HEVC support, can play it. Or download it and use VLC.')),
           el('a', { class: 'btn small', href: contentURL(p, true) }, icon('download'), 'Download'));
+        vid.classList.remove('sized');
         const wrap = el('div', { class: 'v-video' });
         vid.before(wrap);
         wrap.append(note, vid);
@@ -1646,6 +1813,7 @@
       node = fileCard(f, p, 'No preview for this file type.');
     }
     stage.replaceChildren(node);
+    vMedia = node;
   }
   function fileCard(f, p, msg) {
     return el('div', { class: 'v-file' }, iconFor(f.name), el('h3', {}, f.name), el('div', { class: 'muted' }, msg),
@@ -1655,7 +1823,28 @@
     const n = vItems[i];
     if (n && kindOf(n.name) === 'image' && THUMBABLE.includes(ext(n.name)) && ext(n.name) !== 'gif') new Image().src = thumbURL(n.path, n.mtime, true);
   }
-  const vGo = (d) => { const n = vIndex + d; if (n >= 0 && n < vItems.length) { vIndex = n; renderViewer(); } };
+  // vGo slides to the item before or after; dx is how far a finger has already
+  // moved it.
+  function vGo(d, dx = 0) {
+    const n = vIndex + d;
+    if (n < 0 || n >= vItems.length) return;
+    land();
+    const stage = $('v-stage'), old = vMedia, ready = peek;
+    vIndex = n;
+    renderViewer();
+    if (!vMedia || calm.matches) return;
+    const w = stage.clientWidth + 24, o = { duration: dx ? 220 : 300, easing: EASE };
+    const slide = (node, a, b) => { node.getAnimations().forEach((x) => x.cancel()); node.style.translate = ''; return node.animate([{ translate: a + 'px 0' }, { translate: b + 'px 0' }], o); };
+    if (ready && ready !== vMedia) ready.remove();
+    slide(vMedia, d * w + dx, 0);
+    if (old && old !== vMedia) {
+      if (old.pause) old.pause();
+      old.classList.add('v-old');
+      stage.prepend(old);
+      slide(old, dx, -d * w).onfinish = () => old.remove();
+      setTimeout(() => old.remove(), 400);
+    }
+  }
   $('v-prev').onclick = () => vGo(-1);
   $('v-next').onclick = () => vGo(1);
   $('v-close').onclick = closeViewer;
@@ -1719,8 +1908,13 @@
     if (zoom.s > 1.6 && !zoom.full && f && BROWSER_IMG.includes(ext(f.name)) && f.size < 40e6) {
       zoom.full = true;
       const big = new Image();
-      big.onload = () => { if (zoom.img === i) i.src = big.src; };
       big.src = contentURL(f.path);
+      big.decode().then(() => {
+        if (zoom.img !== i) return;
+        i._full = true;
+        i.style.backgroundImage = `url("${i.currentSrc}")`; // no gap while it changes
+        i.src = big.src;
+      }).catch(() => { /* the preview stays */ });
     }
   }
   // keep the picture covering the screen: it cannot be dragged off into the dark
@@ -1797,15 +1991,57 @@
   };
   stage.addEventListener('pointerup', pointerEnd);
   stage.addEventListener('pointercancel', pointerEnd);
-  // swipe between items on touch screens
-  let touchX = null;
-  $('v-stage').addEventListener('touchstart', (e) => { touchX = e.touches.length === 1 && zoom.s === 1 ? e.touches[0].clientX : null; }, { passive: true });
-  $('v-stage').addEventListener('touchend', (e) => {
-    if (touchX == null || zoom.s !== 1 || e.touches.length) { touchX = null; return; }
-    const dx = e.changedTouches[0].clientX - touchX;
-    touchX = null;
-    if (Math.abs(dx) > 60) vGo(dx < 0 ? 1 : -1);
-  });
+  // Swipe between items on touch screens: they follow the finger.
+  let swipe = null; // {x, y, dx, at, on, d}
+  const swipeTo = (dx) => {
+    const w = stage.clientWidth + 24, d = dx < 0 ? 1 : -1, next = vItems[vIndex + d];
+    if (!next) dx /= 4; // nothing there: it pulls back
+    swipe.dx = dx;
+    if (swipe.d !== d) {
+      swipe.d = d;
+      if (peek) { peek.remove(); peek = null; }
+      if (next && kindOf(next.name) === 'image') {
+        peek = picture(next);
+        peek.style.animation = 'none';
+        stage.append(peek);
+      }
+    }
+    if (vMedia) vMedia.style.translate = dx + 'px 0';
+    if (peek) peek.style.translate = d * w + dx + 'px 0';
+  };
+  const swipeEnd = (cancel) => {
+    const g = swipe;
+    swipe = null;
+    if (!g || !g.on) return;
+    const fast = Math.abs(g.dx) / Math.max(1, performance.now() - g.at) > 0.45 && Math.abs(g.dx) > 24;
+    if (!cancel && vItems[vIndex + g.d] && (fast || Math.abs(g.dx) > stage.clientWidth / 4)) return vGo(g.d, g.dx);
+    const back = (node, a, b) => { node.style.translate = b; return node.animate([{ translate: a }, { translate: b }], { duration: 220, easing: EASE }); };
+    if (vMedia) back(vMedia, g.dx + 'px 0', '');
+    if (peek) { const p = peek, off = g.d * (stage.clientWidth + 24); peek = null; back(p, off + g.dx + 'px 0', off + 'px 0').onfinish = () => p.remove(); }
+  };
+  stage.addEventListener('touchstart', (e) => {
+    if (swipe) swipeEnd(true); // a second finger: zooming
+    swipe = null;
+    if (e.touches.length !== 1 || zoom.s !== 1 || flying || !vMedia) return;
+    const t = e.touches[0];
+    // leave the players' own controls alone
+    if (e.target.tagName === 'AUDIO' || (e.target.tagName === 'VIDEO' && t.clientY > e.target.getBoundingClientRect().bottom - 90)) return;
+    swipe = { x: t.clientX, y: t.clientY, dx: 0, at: performance.now(), on: false, d: 0 };
+  }, { passive: true });
+  stage.addEventListener('touchmove', (e) => {
+    if (!swipe) return;
+    const t = e.touches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    if (!swipe.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+      if (Math.abs(dx) < 8) return;
+      swipe.on = true;
+      lastTap = 0; // two quick swipes are no double tap
+      vMedia.getAnimations().forEach((a) => a.cancel());
+    }
+    if (dx) swipeTo(dx);
+  }, { passive: true });
+  stage.addEventListener('touchend', () => swipeEnd(false));
+  stage.addEventListener('touchcancel', () => swipeEnd(true));
 
   // ---------- trash ----------
   async function refreshTrashCount() {
@@ -2437,7 +2673,7 @@
     if (verifying) verifying.ctrl.abort();
     verifyQueue.length = 0;
     $('up-verify').replaceChildren();
-    $('uploads').classList.add('hidden'); $('up-list').replaceChildren();
+    reveal($('uploads'), false); $('up-list').replaceChildren();
     totalBytes = sentBytes = doneCount = allCount = failedCount = cancelledCount = 0;
   };
   $('btn-uploads-cancel').onclick = () => { if (running()) cancelAll(); else if (verifying) verifying.ctrl.abort(); };
@@ -2543,7 +2779,7 @@
   let runStart = 0, runBase = 0;
   const running = () => active.size > 0 || queue.length > 0 || scans.size > 0;
   const newBatch = () => ({ dest: view === 'files' ? cwd : '/', count: 0, scanning: false, cancelled: false, conflict: '' });
-  const showPanel = () => { $('uploads').classList.remove('hidden', 'collapsed'); updateTotal(); };
+  const showPanel = () => { reveal($('uploads'), true); $('uploads').classList.remove('collapsed'); updateTotal(); };
 
   function enqueue(list, batch) {
     if (batch.cancelled) return;
@@ -3367,7 +3603,7 @@
     $('ed-tools').classList.toggle('hidden', !ed.md);
     setMode(ed.md && text.trim().split('\n').length > 3 && innerWidth > 900 ? 'split' : 'edit');
     edStatus();
-    $('editor').classList.remove('hidden');
+    reveal($('editor'), true);
     document.body.style.overflow = 'hidden';
     const isNew = !!ed.f && text === ed.saved && f.new;
     const at = isNew ? text.length : 0; // a new note: carry on writing after the title
@@ -3451,7 +3687,7 @@
       if (!v) return;
       if (v.what === 'save' && !(await saveEditor())) return;
     }
-    $('editor').classList.add('hidden');
+    reveal($('editor'), false);
     document.body.style.overflow = '';
     ed.f = null;
     route();

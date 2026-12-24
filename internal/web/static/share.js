@@ -162,12 +162,23 @@
   function viewImage(p, f) {
     const img = $('sp-v-img');
     img.src = `${API}/thumb?s=preview&path=${q(p)}&v=${f.mtime}`;
+    img.classList.remove('ok');
+    img.onload = () => img.classList.add('ok');
     img.onerror = () => { img.onerror = null; img.src = `${API}/file?path=${q(p)}`; };
-    $('sp-viewer').classList.remove('hidden');
+    clearTimeout(leaving);
+    $('sp-viewer').classList.remove('hidden', 'closing');
   }
-  $('sp-v-close').onclick = () => $('sp-viewer').classList.add('hidden');
-  $('sp-viewer').onclick = (e) => { if (e.target === $('sp-viewer')) $('sp-viewer').classList.add('hidden'); };
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') $('sp-viewer').classList.add('hidden'); });
+  let leaving = 0;
+  const closeImage = () => {
+    const v = $('sp-viewer');
+    if (v.classList.contains('hidden')) return;
+    v.classList.add('closing');
+    clearTimeout(leaving);
+    leaving = setTimeout(() => { v.classList.add('hidden'); v.classList.remove('closing'); }, 190);
+  };
+  $('sp-v-close').onclick = closeImage;
+  $('sp-viewer').onclick = (e) => { if (e.target === $('sp-viewer')) closeImage(); };
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeImage(); });
 
   $('sp-mkdir').onclick = async () => {
     const name = (prompt('Folder name') || '').trim();

@@ -464,7 +464,8 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
 #picker-list .none { padding: 30px; text-align: center; color: var(--muted); }
 
 /* ---------- viewer ---------- */
-#viewer { position: fixed; inset: 0; z-index: 70; background: rgba(4, 5, 8, .985); backdrop-filter: blur(8px); display: flex; flex-direction: column; outline: none; animation: fade .15s; }
+#viewer { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; outline: none; }
+#viewer::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #040508; animation: fade .24s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 .v-top {
   display: flex; align-items: center; gap: 4px; padding: 10px 14px 10px 22px; z-index: 2;
@@ -475,7 +476,10 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
 #v-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* one cell exactly as big as the stage, so pictures and videos fit inside it (whole picture, video controls visible) */
 .v-stage { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 0 70px 24px; position: relative; touch-action: pan-y; overflow: hidden; }
+.v-stage { container-type: size; }
 .v-stage > * { max-width: 100%; max-height: 100%; }
+.v-stage > :not(.v-zoom, .spinner) { grid-area: 1 / 1; }
+.v-stage > .sized { width: min(100cqw, 100cqh * var(--ar), var(--max)); height: auto; aspect-ratio: var(--ar); max-width: none; max-height: none; background-size: 100% 100%; }
 .v-stage > img { touch-action: none; cursor: zoom-in; transform-origin: center; will-change: transform; }
 .v-stage > img.zoomed { cursor: grab; box-shadow: none; border-radius: 0; }
 .v-stage > img.dragging { cursor: grabbing; }
@@ -486,7 +490,6 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
   user-select: none; -webkit-user-drag: none;
 }
 .v-stage video { width: min(100%, 1400px); max-height: 100%; background: #000; }
-.v-stage img.lo { filter: blur(8px); transform: scale(1.002); }
 .v-video { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(100%, 1400px); max-height: 100%; }
 .v-note {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 12px;
@@ -514,7 +517,7 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
 .v-nav .ic { width: 22px; height: 22px; }
 .v-nav.prev { left: 14px; }
 .v-nav.next { right: 14px; }
-.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .15); border-top-color: var(--accent); animation: spin .8s linear infinite; position: absolute; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .15); border-top-color: var(--accent); animation: spin .8s linear infinite, fade .3s .35s both; position: absolute; }
 @keyframes spin { to { rotate: 360deg; } }
 
 /* ---------- toasts with an action (Undo) ---------- */
@@ -1156,12 +1159,12 @@ html:not(.no-wall) body > .center .login-card { box-shadow: 0 24px 70px rgba(0, 
   #tab-add .ic { width: 26px; height: 26px; }
   #tab-add.loading { opacity: .5; }
   /* the page under an open window or the editor must not show the bar over it */
-  body:has(#editor:not(.hidden)) #tabbar, body:has(#viewer:not(.hidden)) #tabbar { display: none; }
+  body:has(#editor:not(.hidden)) #tabbar, body:has(#viewer:not(.hidden, .closing)) #tabbar { display: none; }
   /* menus come up from the bottom */
   #menu {
     left: 0 !important; right: 0; top: auto !important; bottom: calc(69px + env(safe-area-inset-bottom)); padding: 12px 10px;
     max-height: calc(100dvh - 130px); overflow-y: auto; border: 0; border-radius: 24px 24px 0 0; background: var(--surface-2);
-    box-shadow: 0 0 0 100vmax rgba(4, 7, 12, .62); animation: rise .16s ease-out;
+    box-shadow: none; overscroll-behavior: contain; animation: sheet-in .3s cubic-bezier(.2, .85, .25, 1);
   }
   body:has(#editor:not(.hidden)) #menu, body:has(#viewer:not(.hidden)) #menu { bottom: 0; }
   #menu button { gap: 14px; padding: 12px; font-size: 15px; }
@@ -1227,4 +1230,86 @@ html:not(.no-wall) body > .center .login-card { box-shadow: 0 24px 70px rgba(0, 
 @media (prefers-reduced-motion: reduce) {
   #content > .view:not(.hidden), .panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: none; }
   .main::before, .main::after { transition: none; }
+}
+
+/* ---------- opening, closing and pressing ---------- */
+html { -webkit-tap-highlight-color: transparent; }
+#tabbar { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#tabbar > *, .btn, .icon-btn, .chip, .folder, .ph, .theme-opt, .swatch, .album, .seg button { touch-action: manipulation; }
+#tabbar :focus:not(:focus-visible) { outline: none; }
+.closing { pointer-events: none; }
+#shade { display: none; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes pop-out { to { opacity: 0; transform: scale(.97); } }
+@keyframes sink { to { opacity: 0; transform: translateY(14px); } }
+@keyframes tab-pop { 40% { transform: translateY(-3px) scale(1.14); } }
+@keyframes item-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes media-in { from { opacity: 0; transform: scale(.95); } }
+
+/* pressing gives way a little, letting go springs back */
+.btn, .icon-btn, .chip, .folder, .tile .thumb, .ph, .album, .theme-opt, .swatch, .me, .nav a, .home-side .card, #tabbar > *, #tab-add .ic, .v-nav {
+  transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, opacity .15s, scale .18s cubic-bezier(.3, 1.6, .5, 1), rotate .25s cubic-bezier(.3, 1.3, .5, 1);
+}
+.btn:active, .chip:active, .theme-opt:active, .nav a:active, .me:active { scale: .97; }
+.icon-btn:active, .swatch:active, #tabbar > *:active, .v-nav:active { scale: .88; }
+.folder:active, .tile:active .thumb, .ph:active, .album:active { scale: .975; }
+.btn:active { transform: none; }
+
+#menu { transform-origin: 30% 0; }
+#menu.closing { animation: pop-out .14s ease-in forwards; }
+#uploads { animation: rise .22s ease-out; }
+#uploads.closing, #selbar.closing, .toast.closing { animation: sink .19s ease-in forwards; }
+#editor { animation: rise .22s ease-out; }
+#editor.closing { animation: sink .19s ease-in forwards; }
+
+/* the first items of a folder come in one after the other */
+.enter .folders > *, .enter .grid > *, .enter.list > * { animation: item-in .3s cubic-bezier(.2, .7, .3, 1) backwards; }
+.enter :is(.folders, .grid) > :nth-child(n+25), .enter.list > :nth-child(n+25) { animation: none; }
+.enter :nth-child(4n+2) { animation-delay: .03s; }
+.enter :nth-child(4n+3) { animation-delay: .06s; }
+.enter :nth-child(4n+4) { animation-delay: .09s; }
+
+/* dialogs: in and out, where the browser can */
+dialog { opacity: 0; transform: translateY(14px) scale(.98); transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1), display .2s allow-discrete, overlay .2s allow-discrete; }
+dialog[open] { opacity: 1; transform: none; }
+dialog:not([open]) { pointer-events: none; }
+dialog::backdrop { opacity: 0; transition: opacity .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  dialog[open] { opacity: 0; transform: translateY(14px) scale(.98); }
+  dialog[open]::backdrop { opacity: 0; }
+}
+
+/* the viewer */
+.v-top, .v-nav { animation: fade .24s ease-out; }
+.v-fly { position: absolute; left: 0; top: 0; z-index: 1; overflow: hidden; transform-origin: 0 0; pointer-events: none; will-change: transform; }
+.v-fly > * { display: block; width: 100%; height: 100%; will-change: transform; }
+.v-stage > .v-old { pointer-events: none; }
+.v-stage > img, .v-stage > video, .v-stage > .v-file, .v-stage > article, .v-stage > pre { animation: media-in .22s ease-out; }
+#viewer.closing::before { animation: fade-out .26s ease-in forwards; }
+#viewer.closing :is(.v-top, .v-nav) { animation: fade-out .14s ease-in forwards; }
+#viewer.closing .v-stage > * { animation: pop-out .18s ease-in forwards; }
+.sp-viewer { animation: fade .2s ease-out; }
+.sp-viewer.closing { animation: fade-out .19s ease-in forwards; }
+.sp-viewer img { opacity: 0; transform: scale(.96); transition: opacity .2s, transform .25s cubic-bezier(.2, .8, .2, 1); }
+.sp-viewer img.ok { opacity: 1; transform: none; }
+.login-card { animation: rise .35s ease-out; }
+
+@media (hover: none), (pointer: coarse) { /* blurring what is behind is the slowest thing a phone can draw */
+  dialog::backdrop, .v-nav, #drop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (max-width: 760px) {
+  #shade { display: block; position: fixed; inset: 0; z-index: 79; background: rgba(4, 7, 12, .62); touch-action: none; animation: fade .24s ease-out; }
+  #shade.closing { pointer-events: auto; animation: fade-out .19s ease-in forwards; }
+  #menu { transform-origin: 50% 100%; padding-bottom: 12px; }
+  #menu.closing { animation: sheet-out .19s ease-in forwards; }
+  #tabbar .active .ic { animation: tab-pop .32s ease-out; }
+  #tab-add.on .ic { rotate: 45deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #menu, #uploads, #editor, #selbar, .toast, .login-card, #shade, #viewer::before, .v-top, .v-nav, .v-stage > *, .sp-viewer, .enter *, #tabbar .ic { animation-duration: .01ms !important; animation-delay: 0s !important; }
+  .btn, .icon-btn, .chip, .folder, .tile .thumb, .ph, .album, .theme-opt, .swatch, .me, .nav a, #tabbar > *, dialog, dialog::backdrop { transition-duration: .01ms; }
+  .spinner { animation-duration: .8s !important; }
 }
