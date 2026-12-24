@@ -54,7 +54,7 @@ jobs:
           Image.linear_gradient("L").resize((600, 300)).convert("RGB").save("media/small.jpg")
           Image.effect_mandelbrot((3000, 2000), (-2, -1, 1, 1), 60).convert("RGB").save("media/photo.jpg", quality=88)
           PY
-          ffmpeg -loglevel error -f lavfi -i testsrc2=s=1280x720:r=30:d=8 -c:v libvpx -b:v 2M media/clip.webm # the emulator falls over H.264 on some machines
+          ffmpeg -loglevel error -f lavfi -i testsrc2=s=1280x720:r=30:d=8 -c:v libvpx -b:v 2M media/clip.webm
           go build -o aerovault ./cmd/aerovault
           AV_ADDR=0.0.0.0:8080 AV_HTTPS_ADDR=off AV_DATA_DIR=$RUNNER_TEMP/data AV_BACKUP_DIR=$RUNNER_TEMP/backups AV_BACKUP_TIME=off AV_UPDATE_CHECK=false \
             nohup ./aerovault > server.log 2>&1 &
@@ -75,7 +75,7 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: false
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -feature -HardwareDecoder -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: sh scripts/test/phone.sh
 
       - name: Contact sheet of the screenshots
