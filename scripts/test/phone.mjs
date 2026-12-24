@@ -149,7 +149,19 @@ async function main() {
   check('it opens the web app', await attach());
   check('sign-in page', await until("!!document.getElementById('password')", 20000));
   shot('sign-in');
-  await js("document.getElementById('username').value='demo';document.getElementById('password').value='demo-pass-12345';document.getElementById('submit').click()");
+  // typed with a finger and the keyboard, as people do
+  const type = async (id, text) => {
+    const at = await js(`const b=document.getElementById('${id}').getBoundingClientRect(),d=devicePixelRatio;return[(b.x+b.width/2)*d,(b.y+b.height/2)*d]`);
+    const v = ui().find((n) => n.cls === 'WebView');
+    sh(`input tap ${at[0]} ${at[1] + (v ? v.y - v.h / 2 : 0)}`);
+    await nap(1500);
+    sh('input text ' + text);
+  };
+  await type('username', 'demo');
+  await type('password', 'demo-pass-12345');
+  check('typed into the page', await js("return document.getElementById('username').value==='demo'&&document.getElementById('password').value.length===15"));
+  shot('typed');
+  sh('input keyevent ENTER');
   await nap(2500);
   await attach();
   check('signed in', await until(isOpen('tabbar'), 20000));
@@ -188,7 +200,7 @@ async function main() {
     check('  a dialog opens over it', await until("!!document.querySelector('dialog[open]')"));
     if (f === 'clip.webm') shot('dialog-over-video');
     await nap(500);
-    const ime = sh('dumpsys input_method | grep -E "mInputShown|mImeWindowVis|mShowRequested|mServedView|mCurrentFocus"').trim();
+    const ime = sh('dumpsys input_method | grep -E "mInputShown|mWindowVisible|mInputViewStarted|mIsInputViewShown|mDecorViewVisible|mShowInputRequested"').trim();
     await js("window.backs=[];if(!window.avBack0){window.avBack0=window.avBack;window.avBack=()=>{const r=avBack0();backs.push([Math.round(performance.now()),r]);return r}}");
     await back();
     check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash,backs]`)) + '\n' + ime);
@@ -249,7 +261,7 @@ async function main() {
     }
     if (!up) await nap(1000);
   }
-  check('the photo arrives on AeroVault', !!up, 'status: ' + sh(`run-as ${APP} cat shared_prefs/aerovault.xml`).match(/name="status">[^<]*/));
+  check('the photo arrives on AeroVault', !!up, 'status: ' + sh(`run-as ${APP} cat shared_prefs/aerovault.xml`).match(/name="status">[^<]*/) + '\n' + sh(`dumpsys jobscheduler ${APP} | grep -E "JOB |constraints|Satisfied|Unsatisfied|Ready|Pending|Running|standby|bucket" | head -60; logcat -d | grep -E "WM-|Backup" | tail -30`));
   for (const [b, want] of [['albums', 'Photo folders to back up'], ['tree_add', null], ['update', null], ['change', 'Connect to your AeroVault']]) {
     if (!(await press(b))) continue;
     if (b === 'tree_add') check('Add a folder opens Android\'s picker', await (async () => { for (let i = 0; i < 20; i++) { if (/documentsui/.test(top())) return true; await nap(400); } return false; })(), top());

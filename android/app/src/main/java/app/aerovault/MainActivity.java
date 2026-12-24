@@ -172,7 +172,6 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (web != null && !web.hasFocus()) web.requestFocus(); // or the first press of Back goes nowhere
                 CookieManager.getInstance().flush();
             }
         });
