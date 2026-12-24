@@ -23,7 +23,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Storage page**: what is using your space by type (photos, videos, music, documents, archives), versions, trash, the largest files, disk space, and a duplicate finder
 - **Server health** (admin): CPU, Pi temperature and throttling/under-voltage, memory against the container limit, disks, uptime and backup status, with plain-language warnings
 - **HTTPS out of the box** next to HTTP, with a self-signed certificate you can download and trust once (so Windows WebDAV works without registry changes), or your own certificate
-- **Settings**: eight themes (Midnight, Light, System, Black, Nord, Forest, Sepia, High contrast), an accent colour, compact or roomy spacing, text size and corner style, saved to your account; each folder remembers grid or list and its sort order
+- **Settings**: nine themes (Midnight, Adapt, which takes its colours from the picture at the top, Light, System, Black, Nord, Forest, Sepia, High contrast), an accent colour, compact or roomy spacing, text size and corner style, saved to your account; each folder remembers grid or list and its sort order
 - **Your own name, logo and wallpaper** (Server → Name and look) on the sign-in page, in the menu and at the top of every page
 - **Tags** on files and folders, with a page per tag in the sidebar, and **auto-sort** rules (off until you turn them on in Settings) that move new files where they belong, like PDFs from Downloads into Documents/<year>
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed

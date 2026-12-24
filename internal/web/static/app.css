@@ -105,8 +105,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 }
 .icon-btn:hover { background: var(--surface-3); color: var(--text); }
 .icon-btn.danger:hover { color: var(--danger); background: rgba(255, 107, 107, .1); }
-.check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
 
 /* ---------- shell ---------- */
 .shell { display: flex; min-height: 100%; }
@@ -143,23 +142,25 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 .me-name > :first-child { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; isolation: isolate; }
-/* the picture at the top: large on Home, a dim strip on every other page */
-.main::before {
-  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 220px; pointer-events: none;
+/* the picture at the top: large on Home (::after), a dim strip on every other
+   page (::before). Both are always there and only fade, so changing page
+   costs no repaint. */
+.main::before, .main::after {
+  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 220px; pointer-events: none; transition: opacity .28s ease;
   background: linear-gradient(color-mix(in srgb, var(--bg) 34%, transparent), var(--bg) 98%), var(--wall) 50% 46% / cover no-repeat;
 }
-body[data-view=home] .main::before {
-  height: 390px; background: linear-gradient(transparent 55%, var(--bg)), var(--wall) 50% 36% / cover no-repeat;
-}
+.main::after { height: 390px; opacity: 0; background: linear-gradient(transparent 55%, var(--bg)), var(--wall) 50% 36% / cover no-repeat; }
+body[data-view=home] .main::before { opacity: 0; }
+body[data-view=home] .main::after { opacity: 1; }
 /* someone's own picture can be bright: shade it so the words stay readable */
 .own-wall .main::before { background: linear-gradient(color-mix(in srgb, var(--bg) 62%, transparent), var(--bg) 98%), var(--wall) 50% 50% / cover no-repeat; }
-.own-wall body[data-view=home] .main::before {
+.own-wall .main::after {
   background: linear-gradient(90deg, rgba(5, 9, 16, .6), rgba(5, 9, 16, .1) 70%), linear-gradient(transparent 50%, var(--bg)), var(--wall) 50% 50% / cover no-repeat;
 }
-.no-wall .main::before { display: none; }
+.no-wall .main::before, .no-wall .main::after { display: none; }
 /* light themes: only Home has the picture, with light words on it */
-:root[data-theme=light] body:not([data-view=home]) .main::before { display: none; }
-:root[data-theme=light]:not(.no-wall) body[data-view=home] .main::before { height: 330px; background: linear-gradient(transparent 82%, var(--bg)), var(--wall) 50% 36% / cover no-repeat; }
+:root[data-theme=light] .main::before { display: none; }
+:root[data-theme=light] .main::after { height: 330px; background: linear-gradient(90deg, rgba(5, 9, 16, .5), transparent 70%), linear-gradient(transparent 82%, var(--bg)), var(--wall) 50% 36% / cover no-repeat; }
 :root[data-theme=light]:not(.no-wall) #view-home .headrow { color: #fff; }
 :root[data-theme=light]:not(.no-wall) #view-home .headrow .lead { color: #dce6f5; }
 .topbar {
@@ -587,7 +588,7 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
   #view-home .headrow { min-height: 96px; margin-bottom: 18px; }
   #view-home h1 { font-size: 29px; }
   .main::before { height: 190px; }
-  body[data-view=home] .main::before { height: 270px; }
+  .main::after, :root[data-theme=light] .main::after { height: 270px; }
   .folders { gap: 8px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(var(--tile-sm, 140px), 1fr)); gap: 10px; }
   .mgrid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 5px; }
@@ -902,7 +903,6 @@ pre.secret { font: 600 17px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, m
 /* check a folder against the computer */
 #check { width: min(640px, calc(100vw - 24px)); }
 #check .check { margin-bottom: 12px; align-items: flex-start; }
-#check .check input { margin-top: 2px; flex: none; }
 #ck-meter.busy i { width: 30%; transition: none; animation: up-busy 1.2s ease-in-out infinite; }
 #ck-results { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .ck-group { border: 1px solid var(--line-2); border-radius: var(--r); padding: 8px 12px; }
@@ -1175,14 +1175,56 @@ html:not(.no-wall) body > .center .login-card { box-shadow: 0 24px 70px rgba(0, 
 .os-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 .br-prev.wide { height: 190px; }
 /* on/off switches */
-.panel .check input[type=checkbox] {
+.check input[type=checkbox] {
   appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0 4px 0 0; padding: 0;
   border: 0; border-radius: 99px; background: var(--surface-3); cursor: pointer; transition: background .15s;
 }
-.panel .check input[type=checkbox]::after {
+.check input[type=checkbox]::after {
   content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: translate .15s, background .15s;
 }
-.panel .check input[type=checkbox]:checked { background: var(--accent); }
-.panel .check input[type=checkbox]:checked::after { translate: 16px 0; background: var(--on-accent); }
-.panel .check input[type=checkbox]:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 2px; }
+.check input[type=checkbox]:checked { background: var(--accent); }
+.check input[type=checkbox]:checked::after { translate: 16px 0; background: var(--on-accent); }
+.check input[type=checkbox]:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 2px; }
 .panel .check { color: var(--text); }
+.chip.check { gap: 4px; padding-left: 7px; color: var(--text); }
+.chip.check input[type=checkbox] { width: 34px; height: 20px; }
+.chip.check input[type=checkbox]::after { width: 14px; height: 14px; }
+.chip.check input[type=checkbox]:checked::after { translate: 14px 0; }
+
+/* ---------- scrollbars: thin, no track, no arrows ---------- */
+@media (hover: hover) and (pointer: fine) { /* phones have their own */
+  ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-thumb {
+    min-height: 44px; min-width: 44px; border: 3px solid transparent; border-radius: 99px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 80%, transparent); }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
+}
+@supports not selector(::-webkit-scrollbar) { /* Firefox */
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+  .side-scroll, .filters, .tabs, .ed-tools { scrollbar-width: none; }
+}
+
+/* ---------- moving between pages, tabs and choices ----------
+   Only opacity and transform move: the graphics chip does those by itself,
+   so they stay smooth while the page is loading its list. */
+.glides { position: relative; isolation: isolate; }
+.glider {
+  position: absolute; z-index: -1; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none;
+  background: var(--surface-3); opacity: 0; transition: opacity .15s;
+}
+.side-scroll > .glider { background: var(--surface-2); }
+.glides a.active, .glides a.active:hover, .glides a.on, .glides button.on { background: none; }
+.seg a, .seg button, .tabs a { transition: color .15s; }
+.me { transition: background .15s; }
+#content > .view:not(.hidden) { animation: page-in .22s cubic-bezier(.2, .7, .3, 1); }
+.panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: panel-in .2s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes panel-in { from { opacity: 0; transform: translateX(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  #content > .view:not(.hidden), .panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: none; }
+  .main::before, .main::after { transition: none; }
+}

@@ -331,6 +331,40 @@
   }
   addEventListener('hashchange', route);
 
+  // The mark behind the chosen item (sidebar, tabs, segmented buttons) slides
+  // to the next one. It watches the classes, so nothing else has to call it.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function glide(box) {
+    const g = el('i', { class: 'glider', 'aria-hidden': 'true' });
+    box.classList.add('glides');
+    box.prepend(g);
+    let was = null, anim = null; // where the mark is: {on, x, y, w, h}
+    const place = () => {
+      const on = box.querySelector('a.active, a.on, button.on');
+      if (!on || !on.offsetWidth) { g.style.opacity = 0; was = null; return; }
+      const to = { on, x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      const same = was && was.x === to.x && was.y === to.y && was.w === to.w && was.h === to.h;
+      if (!same) {
+        const slide = was && was.on !== on && !calm.matches;
+        const now = slide && new DOMMatrix(getComputedStyle(g).transform); // mid-slide too
+        const from = slide && `translate(${now.e}px, ${now.f}px) scale(${was.w * now.a / to.w}, ${was.h * now.d / to.h})`;
+        g.style.width = to.w + 'px';
+        g.style.height = to.h + 'px';
+        g.style.transform = `translate(${to.x}px, ${to.y}px)`;
+        if (slide) {
+          if (anim) anim.cancel();
+          anim = g.animate([{ transform: from }, { transform: g.style.transform }], { duration: 260, easing: 'cubic-bezier(.3, .8, .3, 1)' });
+        } else if (anim) { anim.cancel(); anim = null; }
+      }
+      g.style.borderRadius = getComputedStyle(on).borderRadius;
+      g.style.opacity = 1;
+      was = to;
+    };
+    new MutationObserver(place).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    new ResizeObserver(place).observe(box);
+  }
+  document.querySelectorAll('.side-scroll, .tabs, .seg.toggle, .seg.wide').forEach(glide);
+
   const small = matchMedia('(max-width: 760px)');
   const searchHint = () => { $('search').placeholder = small.matches ? 'Search' : 'Search files, photos and text inside them'; };
   small.addEventListener('change', searchHint);
@@ -410,12 +444,16 @@
     catch (e) { toast(e.message, true); if (cwd !== '/') location.hash = '#/files/'; return; }
     if (seq !== loadSeq) return;
     entries = data.entries;
+    if (filesKey() === drawnKey && !$('items').querySelector('.sel')) return; // back on the same page: it is already there
     const nd = entries.filter((f) => f.isDir).length, nf = entries.length - nd;
     $('folder-count').textContent = [nd && `${nd.toLocaleString()} folder${nd === 1 ? '' : 's'}`, nf && `${nf.toLocaleString()} file${nf === 1 ? '' : 's'}`].filter(Boolean).join(', ');
     renderFiles();
   }
 
+  let drawnKey = '';
+  const filesKey = () => JSON.stringify([cwd, mode, sortBy, tags, Math.floor(Date.now() / 60000), entries]);
   function renderFiles() {
+    drawnKey = filesKey();
     shown = sorted(entries);
     const box = $('items');
     box.className = mode === 'grid' ? 'sections' : 'list';
@@ -1216,10 +1254,14 @@
   let photoList = [];
   let photoShown = 0;
   let photoObserver;
+  let mediaKey = '';
   async function loadPhotos() {
     document.title = 'Photos · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', '/api/media'); } catch (e) { return toast(e.message, true); }
+    const key = new Date().toDateString() + JSON.stringify(d.items);
+    if (key === mediaKey) return; // already on the page
+    mediaKey = key;
     media = d.items;
     renderPhotos();
   }
@@ -1836,8 +1878,24 @@
     prefsTimer = setTimeout(() => api('PUT', '/api/me/prefs', window.avTheme.prefs).catch((e) => toast(e.message, true)), 300);
   }
   // [value, label, background, surface, line, accent]
+  function pickTheme(v) {
+    // Adapt brings its own accent; another can be picked afterwards
+    if (v === 'adapt' && window.avTheme.prefs.accent) window.avTheme.prefs = { ...window.avTheme.prefs, accent: undefined };
+    setPref('theme', v);
+  }
+  // the little preview shows what Adapt makes of the picture
+  function drawAdapt() {
+    window.avTheme.adapt().then((c) => {
+      const pv = $('set-theme').querySelector('[data-v=adapt] .pv');
+      for (const [k, v] of [['bg', '--bg'], ['surface', '--surface-2'], ['line', '--line-2'], ['accent', '--accent']]) pv.style.setProperty('--pv-' + k, c[v]);
+      if (window.avTheme.prefs.theme === 'adapt' && ownAccent !== c['--accent']) { ownAccent = c['--accent']; renderSettings(); }
+    }).catch(() => { /* the picture did not load */ });
+  }
+  document.addEventListener('avadapt', () => { if (view === 'settings') drawAdapt(); });
+  let ownAccent = '';
   const THEMES = [
     ['', 'Midnight', '#0b111b', '#162031', '#1d293b', '#9cc3f5'],
+    ['adapt', 'Adapt', '#0b111b', '#162031', '#1d293b', '#9cc3f5'], // colours from the picture, see drawAdapt
     ['light', 'Light', '#f5f6f8', '#ffffff', '#d2d7df', '#2f6fd0'],
     ['system', 'System', '', '', '', ''],
     ['black', 'Black', '#000000', '#121316', '#1f2126', '#9cc3f5'],
@@ -1849,7 +1907,7 @@
   $('set-theme').replaceChildren(...THEMES.map(([v, label, bg, sf, line, ac]) => {
     const pv = el('div', { class: 'pv' + (v === 'system' ? ' split' : '') }, el('i'), el('i'));
     if (bg) { pv.style.setProperty('--pv-bg', bg); pv.style.setProperty('--pv-surface', sf); pv.style.setProperty('--pv-line', line); pv.style.setProperty('--pv-accent', ac); }
-    return el('button', { type: 'button', class: 'theme-opt', 'data-v': v, onclick: () => setPref('theme', v) }, pv, label);
+    return el('button', { type: 'button', class: 'theme-opt', 'data-v': v, title: v === 'adapt' ? 'Takes its colours from the picture at the top' : '', onclick: () => pickTheme(v) }, pv, label);
   }));
   for (const seg of ['set-density', 'set-text', 'set-corners']) {
     $(seg).querySelectorAll('button').forEach((b) => { b.onclick = () => setPref($(seg).dataset.pref, b.dataset.v); });
@@ -1864,8 +1922,9 @@
       $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
     }
     $('set-wall').checked = p.wall !== 'off';
-    const cur = (p.accent || ACCENTS[0]).toLowerCase();
-    $('set-accent').replaceChildren(...ACCENTS.map((c, i) => {
+    const own = theme === 'adapt' && ownAccent ? ownAccent : ACCENTS[0];
+    const cur = (p.accent || own).toLowerCase();
+    $('set-accent').replaceChildren(...[own, ...ACCENTS.slice(1)].map((c, i) => {
       const b = el('button', { type: 'button', class: 'swatch' + (c === cur ? ' on' : ''), title: i ? c : 'The theme\'s own (default)',
         onclick: () => setPref('accent', i ? c : '') });
       b.style.setProperty('--c', c);
@@ -1889,7 +1948,7 @@
     $('settings-lead').textContent = SETTINGS_LEAD[settingsTab];
     document.title = 'Settings · ' + window.avTheme.name();
     renderAbout();
-    if (settingsTab === 'look') renderSettings();
+    if (settingsTab === 'look') { renderSettings(); drawAdapt(); }
     if (settingsTab === 'security') { renderSecurity(); loadSecurity(); }
     if (settingsTab === 'security' || settingsTab === 'alerts') loadAlerts();
     if (settingsTab !== 'files') return;
