@@ -56,7 +56,10 @@ async function press(want, scroll = true) {
 }
 const back = async () => { sh('input keyevent BACK'); await nap(700); };
 const top = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*?([\w.]+\/[\w.]+)/) || [])[1] || '';
-const crashed = () => sh('logcat -d -b crash').split('\n').filter((l) => /AndroidRuntime|FATAL/.test(l)).slice(0, 12).join('\n');
+const crashed = () => { // only the app: uiautomator itself falls over now and then
+  const l = sh('logcat -d -b crash').split('\n'), i = l.findIndex((x) => x.includes('Process: ' + APP));
+  return i < 0 ? '' : l.slice(Math.max(0, i - 1), i + 12).join('\n');
+};
 
 // ---------- the page inside the app ----------
 let ws, seq = 0;
@@ -188,7 +191,7 @@ async function main() {
     const ime = sh('dumpsys input_method | grep -E "mInputShown|mImeWindowVis|mShowRequested|mServedView|mCurrentFocus"').trim();
     await js("window.backs=[];if(!window.avBack0){window.avBack0=window.avBack;window.avBack=()=>{const r=avBack0();backs.push([Math.round(performance.now()),r]);return r}}");
     await back();
-    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash,backs]`)) + '\n' + ime + '\n' + sh('logcat -d -t 60'));
+    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash,backs]`)) + '\n' + ime);
     await back();
     check('  Back closes the picture, not the page', await until(`!${isOpen('viewer')}&&location.hash.includes('Trip')`));
   }
@@ -279,6 +282,7 @@ async function main() {
   await attach();
   await usage();
   sh('cmd connectivity airplane-mode enable');
+  await nap(5000);
   await js('location.reload()').catch(() => {});
   check('it says so and offers the kept files', !!(await find('Files on this phone', 25000)));
   shot('no-connection');
