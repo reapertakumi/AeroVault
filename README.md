@@ -200,11 +200,20 @@ To make them fast on a Pi:
 
 ## Videos
 
-iPhones record HEVC (H.265), which many browsers can't show. The first time you open such a video where it doesn't play, AeroVault makes an H.264 copy (at most 1920 pixels on the long side) with ffmpeg and plays that; after that it opens at once. Your original is never touched. The copies live in `<data>/playable`, are not part of backups, and are deleted after 60 days without use or beyond 10 GB.
+iPhones record HEVC (H.265), which many browsers can't show. The first time you open such a video where it doesn't play, AeroVault makes an H.264 copy (at most 1600 pixels on the long side) with ffmpeg and plays that; after that it opens at once. Your original is never touched. The copies live in `<data>/playable`, are not part of backups, and are deleted after 60 days without use or beyond 10 GB.
 
 *Edit* on a video trims it and adds captions, *Edit* on photos has filters, light, colour, curves and text, also for several photos at once. Both save as a copy or over the original; the old one then goes to *Versions* (if you keep versions). A trim without captions keeps the exact quality. Captions are drawn into the picture, so the video is encoded again.
 
-One video is worked on at a time, at the lowest priority. A 4K video with captions needs about 600 MB of RAM for that time, so the compose file has `mem_limit: 1g`: **raise it in your own `docker-compose.yml` if it is lower**. The image brings its own small ffmpeg (`scripts/build-ffmpeg.sh`); `AV_FFMPEG` points to another one, and `AV_FFMPEG=off` turns this off.
+One video is worked on at a time, at low priority and with at most 80% of one CPU core (of the four a Pi has). `AV_VIDEO_CPU` changes that: `200` is faster and busier, `0` is no limit. The memory it needs for that time depends on the video:
+
+| | RAM |
+|---|---|
+| Copy to play of a 1080p video | about 100 MB |
+| Copy to play of a 4K video | 130-250 MB (most for HDR) |
+| Captions, saved in 1080p | 120-260 MB |
+| Captions on a 4K video, saved in 4K | 320-400 MB |
+
+A trim without captions encodes nothing. The compose file has `mem_limit: 1g`, which leaves room for all of them. The image brings its own small ffmpeg (`scripts/build-ffmpeg.sh`); `AV_FFMPEG` points to another one, and `AV_FFMPEG=off` turns this off.
 
 ## Icons
 

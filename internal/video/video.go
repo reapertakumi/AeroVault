@@ -25,7 +25,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,7 +33,7 @@ import (
 )
 
 const (
-	playEdge    = 1920                // the longest side of a copy made for playing
+	playEdge    = 1600                // the longest side of a copy made for playing: 1080p iPhone videos stay near 100 MB of memory
 	keepFor     = 60 * 24 * time.Hour // a copy nobody watched for this long goes
 	keepBytes   = 10 << 30            // and the oldest go when they take more than this together
 	jobTimeout  = 6 * time.Hour
@@ -60,6 +59,7 @@ type Service struct {
 
 	run    chan struct{} // one long job at a time
 	poster chan struct{} // and one still picture
+	share  float64       // percent of a CPU core a long job may use, 0: no limit
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -69,7 +69,7 @@ type Service struct {
 // New looks for ffmpeg in $AV_FFMPEG, at /ffmpeg (the Docker image) and in
 // the PATH. tmp must be on the disk the users' files are on.
 func New(dir, tmp string) *Service {
-	s := &Service{dir: dir, tmp: tmp, run: make(chan struct{}, 1), poster: make(chan struct{}, 1),
+	s := &Service{dir: dir, tmp: tmp, run: make(chan struct{}, 1), poster: make(chan struct{}, 1), share: cpuShare(),
 		jobs: map[string]*job{}, info: map[string]Info{}}
 	want := os.Getenv("AV_FFMPEG")
 	if want == "off" {
@@ -349,6 +349,12 @@ func (s *Service) exec(ctx context.Context, total float64, progress func(float64
 		return err
 	}
 	started(cmd.Process.Pid)
+	over := make(chan struct{})
+	held := make(chan struct{})
+	go func() {
+		defer close(held)
+		hold(cmd.Process.Pid, s.share, over)
+	}()
 	sc := bufio.NewScanner(out)
 	for sc.Scan() {
 		if v, ok := strings.CutPrefix(sc.Text(), "out_time_us="); ok && total > 0 && progress != nil {
@@ -357,6 +363,8 @@ func (s *Service) exec(ctx context.Context, total float64, progress func(float64
 			}
 		}
 	}
+	close(over) // before Wait: until then the process id is still its own
+	<-held
 	err = cmd.Wait()
 	if err == nil {
 		return nil
@@ -392,7 +400,19 @@ func (t *tail) Write(p []byte) (int, error) {
 }
 func (t *tail) String() string { return string(t.b) }
 
-func threads() string { return strconv.Itoa(max(1, min(2, runtime.NumCPU()))) }
+// lean makes x264 keep as few pictures in memory as it can. The files get a
+// little bigger for it, the picture stays as good.
+var lean = []string{"-c:v", "libx264", "-preset", "superfast", "-threads", "1",
+	"-x264-params", "rc-lookahead=0:sync-lookahead=0:bframes=0:ref=1:weightp=0:subme=0"}
+
+// cpuShare is how much of one CPU core converting may use, in percent
+// (AV_VIDEO_CPU, 0: no limit).
+func cpuShare() float64 {
+	if v, err := strconv.Atoi(os.Getenv("AV_VIDEO_CPU")); err == nil && v >= 0 {
+		return float64(v)
+	}
+	return 80
+}
 
 // OutSize is how big a video comes out with its longest side at most edge
 // (0: as it is). H.264 wants even numbers.
@@ -431,7 +451,7 @@ func (s *Service) Ready(user int64, abs string) (string, bool) {
 	return p, true
 }
 
-// Play makes a copy every browser plays (H.264, up to 1080p), or tells how
+// Play makes a copy every browser plays (H.264, up to 1600 pixels wide or high), or tells how
 // far it is. State is "ready" when it is there.
 func (s *Service) Play(user int64, abs string) (Status, error) {
 	if !s.OK() {
@@ -456,12 +476,11 @@ func (s *Service) Play(user int64, abs string) (Status, error) {
 		tmp := out + ".part"
 		defer os.Remove(tmp)
 		began := time.Now()
-		err = s.exec(ctx, i.Duration, progress, "-threads", threads(), "-format_whitelist", formats, "-i", "file:"+abs,
+		err = s.exec(ctx, i.Duration, progress, append(append([]string{"-threads", "1", "-format_whitelist", formats, "-i", "file:" + abs,
 			"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
-			"-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear,setsar=1,format=yuv420p", w, h), "-fpsmax", "30",
-			"-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-threads", threads(),
-			"-c:a", "aac", "-b:a", "128k", "-ac", "2",
-			"-movflags", "+faststart", "-f", "mp4", "file:"+tmp)
+			"-filter_threads", "1", "-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear,setsar=1,format=yuv420p", w, h), "-fpsmax", "30",
+			"-c:a", "aac", "-b:a", "128k", "-ac", "2", "-crf", "23"}, lean...),
+			"-movflags", "+faststart", "-f", "mp4", "file:"+tmp)...)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +539,7 @@ func (s *Service) Edit(user int64, e Edit, place func(tmp string) (any, error)) 
 		if e.Start > 0 {
 			args = append(args, "-ss", sec(e.Start))
 		}
-		args = append(args, "-threads", threads(), "-format_whitelist", formats, "-i", "file:"+e.Src)
+		args = append(args, "-threads", "1", "-format_whitelist", formats, "-i", "file:"+e.Src)
 		if len(e.Captions) == 0 {
 			args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy")
 			if i.Codec == "hevc" {
@@ -540,12 +559,8 @@ func (s *Service) Edit(user int64, e Edit, place func(tmp string) (any, error)) 
 					sec(max(0, c.From-e.Start)), sec(c.To-e.Start), n+1)
 			}
 			args = append(args, "-filter_complex", g, "-map", fmt.Sprintf("[v%d]", len(e.Captions)), "-map", "0:a:0?",
-				"-fpsmax", "60", "-c:v", "libx264", "-crf", "19", "-threads", threads(), "-pix_fmt", "yuv420p")
-			if max(w, h) > playEdge { // 4K: hold back, or it needs more than 1 GB
-				args = append(args, "-preset", "superfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:bframes=1")
-			} else {
-				args = append(args, "-preset", "veryfast")
-			}
+				"-filter_complex_threads", "1", "-fpsmax", "60", "-crf", "19", "-pix_fmt", "yuv420p")
+			args = append(args, lean...)
 			if i.Audio == "aac" && e.Start == 0 {
 				args = append(args, "-c:a", "copy")
 			} else {
