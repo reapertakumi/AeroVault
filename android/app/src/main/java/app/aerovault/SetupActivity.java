@@ -31,6 +31,7 @@ public class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(!Prefs.server(this).isEmpty());
         setContentView(R.layout.activity_setup);
         server = findViewById(R.id.server);
         error = findViewById(R.id.error);
@@ -45,6 +46,13 @@ public class SetupActivity extends Activity {
             }
             return false;
         });
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem mi) {
+        if (mi.getItemId() != android.R.id.home) return super.onOptionsItemSelected(mi);
+        finish();
+        return true;
     }
 
     @Override

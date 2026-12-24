@@ -58,7 +58,7 @@ public class ShareActivity extends Activity {
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(folder);
 
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this)
                 .setTitle(n == 1 ? "Upload to AeroVault" : "Upload " + n + " files to AeroVault")
                 .setMessage("Into this folder:")
                 .setView(box)

@@ -115,7 +115,11 @@
     var lum = a ? [1, 2, 3].reduce(function (n, i) { return n + Math.pow(parseInt(a[i], 16) / 255, 2.2) * [0, .2126, .7152, .0722][i]; }, 0) : 1;
     r.style.setProperty('--on-accent', lum > .3 ? '#0b1626' : '#fff');
     var m = document.querySelector('meta[name=theme-color]');
-    if (m) m.content = getComputedStyle(r).getPropertyValue('--bg').trim() || (light ? '#f5f6f8' : '#0b111b');
+    var cs = getComputedStyle(r), bg = cs.getPropertyValue('--bg').trim() || (light ? '#f5f6f8' : '#0b111b');
+    if (m) m.content = bg;
+    // the Android app paints the bars above and below the page
+    var app = window.AeroVaultApp;
+    if (app && app.setBars) app.setBars(bg, cs.getPropertyValue('--side-bg').trim() || bg, light);
   }
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }

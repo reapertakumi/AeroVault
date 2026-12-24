@@ -223,7 +223,7 @@ body[data-view=home] .main::after { opacity: 1; }
 .tile:hover .thumb img.ok { transform: scale(1.03); }
 .play {
   position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 44px; height: 44px; border-radius: 50%;
-  display: grid; place-items: center; background: rgba(10, 10, 14, .55); backdrop-filter: blur(6px);
+  display: grid; place-items: center; background: rgba(10, 10, 14, .55);
   border: 1px solid rgba(255, 255, 255, .25); color: #fff; pointer-events: none; z-index: 1;
 }
 .play .ic { width: 18px; height: 18px; margin-left: 2px; fill: #fff; }
@@ -244,7 +244,7 @@ body[data-view=home] .main::after { opacity: 1; }
 .tile.sel .tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .more {
   position: absolute; top: 6px; right: 6px; z-index: 2; opacity: 0; color: #fff;
-  background: rgba(10, 10, 14, .5); backdrop-filter: blur(6px); width: 32px; height: 32px;
+  background: rgba(10, 10, 14, .5); width: 32px; height: 32px;
 }
 .more:hover { background: rgba(10, 10, 14, .8); color: #fff; }
 .tile:hover .more { opacity: 1; }
@@ -378,7 +378,7 @@ pre.code { background: var(--well); border: 1px solid var(--line); border-radius
 .divider { width: 1px; height: 22px; background: var(--line-2); margin: 0 4px; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
-#drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(11, 12, 16, .7); backdrop-filter: blur(4px); pointer-events: none; }
+#drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(11, 12, 16, .8); pointer-events: none; }
 .drop-box {
   display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 64px; border-radius: 24px;
   border: 2px dashed var(--accent); background: var(--accent-soft); font-size: 17px; color: var(--text);
@@ -445,7 +445,7 @@ dialog {
   background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 18px; padding: 24px;
   width: min(440px, 92vw); box-shadow: 0 30px 80px var(--shadow);
 }
-dialog::backdrop { background: rgba(5, 6, 9, .7); backdrop-filter: blur(3px); }
+dialog::backdrop { background: rgba(5, 6, 9, .74); } /* no blur: over a photo or a video it stutters */
 dialog h3 { font-size: 17px; margin-bottom: 6px; }
 dialog p { margin: 0 0 12px; }
 dialog p:empty { display: none; }
@@ -510,8 +510,8 @@ dialog .btns { display: flex; justify-content: flex-end; align-items: center; ga
 .v-stage iframe { width: min(1100px, 100%); height: 100%; border: 0; border-radius: 8px; background: #fff; }
 .v-nav {
   position: absolute; top: 50%; translate: 0 -50%; z-index: 2; width: 48px; height: 48px; border-radius: 50%;
-  display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .12); background: rgba(30, 32, 40, .6);
-  color: #fff; cursor: pointer; backdrop-filter: blur(6px); transition: background .15s;
+  display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .12); background: rgba(30, 32, 40, .8);
+  color: #fff; cursor: pointer; transition: background .15s;
 }
 .v-nav:hover { background: rgba(60, 62, 75, .8); }
 .v-nav .ic { width: 22px; height: 22px; }
@@ -1298,8 +1298,13 @@ dialog[open]::backdrop { opacity: 1; }
 .login-card { animation: rise .35s ease-out; }
 
 @media (hover: none), (pointer: coarse) { /* blurring what is behind is the slowest thing a phone can draw */
-  dialog::backdrop, .v-nav, #drop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .scrolled .topbar { background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .tile .more, .tile .tick { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+.v-stage > video.wait { opacity: 0; }
+.v-stage > video { transition: opacity .2s; }
+/* typing on a phone: the bar would sit on top of the keyboard */
+body.typing #tabbar { display: none; }
 @media (max-width: 760px) {
   #shade { display: block; position: fixed; inset: 0; z-index: 79; background: rgba(4, 7, 12, .62); touch-action: none; animation: fade .24s ease-out; }
   #shade.closing { pointer-events: auto; animation: fade-out .19s ease-in forwards; }

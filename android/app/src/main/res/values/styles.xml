@@ -7,14 +7,98 @@
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:colorPrimary">@color/bg</item>
         <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:buttonStyle">@style/AppButton</item>
+        <item name="android:editTextStyle">@style/AppField</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+        <item name="android:windowAnimationStyle">@style/AppMotion</item>
     </style>
     <style name="AppTheme.Screen" parent="android:Theme.Material">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bar</item>
         <item name="android:colorAccent">@color/accent</item>
-        <item name="android:colorPrimary">@color/surface</item>
+        <item name="android:colorPrimary">@color/bg</item>
+        <item name="android:actionBarStyle">@style/AppBar</item>
         <item name="android:colorPrimaryDark">@color/bg</item>
         <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:buttonStyle">@style/AppButton</item>
+        <item name="android:editTextStyle">@style/AppField</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+        <item name="android:windowAnimationStyle">@style/AppMotion</item>
+    </style>
+    <!-- Share: only a dialog over the app you share from -->
+    <style name="AppTheme.Clear" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:editTextStyle">@style/AppField</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+    <style name="AppBar" parent="android:Widget.Material.ActionBar.Solid">
+        <item name="android:elevation">0dp</item>
+        <item name="android:background">@color/bg</item>
+    </style>
+    <style name="AppButton" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/btn</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:paddingLeft">18dp</item>
+        <item name="android:paddingRight">18dp</item>
+    </style>
+    <style name="AppButton.Primary">
+        <item name="android:background">@drawable/btn_primary</item>
+        <item name="android:textColor">@color/on_accent</item>
+    </style>
+    <style name="AppField" parent="android:Widget.Material.EditText">
+        <item name="android:background">@drawable/field</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="AppDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:editTextStyle">@style/AppField</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="AppMotion" parent="android:Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/in</item>
+        <item name="android:activityOpenExitAnimation">@anim/out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/back_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/back_out</item>
+    </style>
+    <style name="Card">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">14dp</item>
+        <item name="android:background">@drawable/card</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">18dp</item>
+    </style>
+    <style name="Head">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="Note">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textSize">13.5sp</item>
+    </style>
+    <style name="Toggle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15.5sp</item>
     </style>
 </resources>

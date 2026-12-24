@@ -34,6 +34,7 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         setContentView(R.layout.activity_backup);
         enabled = findViewById(R.id.enabled);
         status = findViewById(R.id.status);
@@ -90,7 +91,15 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
                 Uri.fromParts("package", getPackageName(), null))));
         ((TextView) findViewById(R.id.server)).setText("Connected to " + Prefs.server(this)
                 + "\n" + new DoneDb(this).count() + " photos and videos backed up from this phone · app " + BuildConfig.VERSION_NAME);
+        findViewById(R.id.update).setOnClickListener(v -> Updates.check(this, true));
         findViewById(R.id.change).setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem mi) {
+        if (mi.getItemId() != android.R.id.home) return super.onOptionsItemSelected(mi);
+        finish();
+        return true;
     }
 
     /** The phone's photo folders, as now chosen (the old switch: the camera only, or all). */

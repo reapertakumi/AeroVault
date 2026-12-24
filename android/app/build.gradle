@@ -17,6 +17,9 @@ android {
         targetSdk 34
         versionCode((System.getenv("APP_VERSION_CODE") ?: "1").toInteger())
         versionName System.getenv("APP_VERSION_NAME") ?: "1.0-dev"
+        // the GitHub release whose version.json says if a newer app is out:
+        // "latest" (numbered versions), "android" (main) or "android-experimental"
+        buildConfigField "String", "CHANNEL", "\"" + (System.getenv("APP_CHANNEL") ?: "latest") + "\""
     }
 
     signingConfigs {

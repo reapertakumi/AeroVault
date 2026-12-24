@@ -173,6 +173,29 @@ func (s *Service) get(userID int64, rel, abs string, fi os.FileInfo, box int, wa
 	return out, writeAtomic(out, data)
 }
 
+// Size reads how big a picture is, the way it is shown (turned by its EXIF
+// orientation). Only the header is read, so it is quick for any file.
+func Size(abs string) (w, h int, err error) {
+	if !decodable(abs) {
+		return 0, 0, ErrUnsupported
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	cfg, format, err := image.DecodeConfig(f)
+	if err != nil {
+		return 0, 0, ErrUnsupported
+	}
+	if format == "jpeg" {
+		if orient, _, _ := jpegHeader(f); orient >= 5 { // on its side
+			return cfg.Height, cfg.Width, nil
+		}
+	}
+	return cfg.Width, cfg.Height, nil
+}
+
 // Store saves a browser-captured JPEG poster for a video.
 func (s *Service) Store(userID int64, rel string, fi os.FileInfo, r io.Reader) error {
 	if Kind(fi.Name()) != "video" {

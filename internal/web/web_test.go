@@ -172,6 +172,14 @@ func TestWebDAVMediaSearchThumbs(t *testing.T) {
 	}
 
 	// Thumbnail of a photo; a video has none until the browser posts a poster.
+	var size struct{ W, H int }
+	decode(t, h.do("GET", "/api/size?path=/Photos/cat.jpg", "", nil), &size)
+	if size.W == 0 || size.H == 0 {
+		t.Fatalf("size: %+v", size)
+	}
+	if r := h.do("GET", "/api/size?path=/Photos/none.jpg", "", nil); r.StatusCode != 404 {
+		t.Fatalf("size of a missing file: %d", r.StatusCode)
+	}
 	r = h.do("GET", "/api/thumb?path=/Photos/cat.jpg&v=1", "", nil)
 	cfg, err := jpeg.DecodeConfig(r.Body)
 	r.Body.Close()

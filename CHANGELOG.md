@@ -13,6 +13,8 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - **On phones**: a bar at the bottom with Home, Files, Add, Photos and More; menus open from the bottom, and *Take a photo* uploads a picture straight from the camera
 - **Adapt**, a theme that takes its colours from the picture at the top and changes with it
 - **Smoother**: the mark in the menu, tabs and choices slides to what you pick, pages fade in, and scrollbars are thin. Photos and videos open out of their preview and go back into it, and on phones they follow your finger when you swipe. Menus, dialogs, lists and buttons move too, and on phones *More* and *Add* stay open until you tap outside them. A page now loads out of sight and comes in complete, and the filter in Photos no longer loads the pictures again. Dropdowns are the app's own
+- **Photos open straight to their own size**, small or big, without a jump at the end. *Rename* and the other dialogs no longer stutter over a photo or a video
+- Server → Overview stops asking the Pi for numbers while its tab is hidden
 - **More styles**: eight themes (Midnight, Light, System, Black for OLED screens, Nord, Forest, Sepia, High contrast), compact or roomy spacing, small or large text, square or round corners. Each folder remembers grid or list and its sort order
 - **Your own name, logo and wallpaper** (Admin): shown in the menu, the browser tab, the sign-in page and on Home
 - **Old backups are cleaned up everywhere**: unfinished snapshots left by a crash or power cut are deleted, and the optional rclone copy now deletes `history/` folders older than `HISTORY_DAYS` (30 days) instead of growing forever
@@ -44,6 +46,8 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - **Choose which photo folders to back up** (Camera, Screenshots, WhatsApp, Downloads...), not only the camera. Other folders go to `Camera/<folder>/<year>/<month>`
 - **Back up any folder of the phone** (Documents, Download...) picked with Android's folder picker; its files go to `Phone/<folder>`, and a file you change is uploaded again
 - **Home-screen widget** with the backup status and a *Back up now* button
+- **Check for app update works**: it always says what it found, and downloads and installs the new app itself. Apps from the main and experimental builds look for newer ones of the same kind
+- **Back** closes what is on top first (a menu, a dialog, a photo) and only then goes a page back. Videos can fill the screen, the bars take the theme's colours, and Photo backup, Connect, On this phone and Share look like the rest of the app
 
 ## [1.0.0] - 2026-12-08
 

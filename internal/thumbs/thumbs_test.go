@@ -144,3 +144,20 @@ func TestScaleShift(t *testing.T) {
 		}
 	}
 }
+
+func TestSizeFollowsOrientation(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		orient byte
+		w, h   int
+	}{{1, 64, 48}, {3, 64, 48}, {6, 48, 64}, {8, 48, 64}} {
+		p := filepath.Join(dir, "a.jpg")
+		writeJPEG(t, p, 64, 48, exifOrientation(c.orient))
+		if w, h, err := Size(p); err != nil || w != c.w || h != c.h {
+			t.Errorf("orientation %d: %dx%d, %v; want %dx%d", c.orient, w, h, err, c.w, c.h)
+		}
+	}
+	if _, _, err := Size(filepath.Join(dir, "clip.mp4")); err != ErrUnsupported {
+		t.Errorf("video: %v", err)
+	}
+}

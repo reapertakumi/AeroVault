@@ -92,6 +92,25 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 
+// handleSize: GET /api/size?path= -> {"w":4032,"h":3024}. The viewer opens a
+// picture at its final size before the picture itself has loaded.
+func (s *Server) handleSize(w http.ResponseWriter, r *http.Request) {
+	_, abs, _, ok := s.statRel(w, r)
+	if !ok {
+		return
+	}
+	pw, ph, err := thumbs.Size(abs)
+	switch {
+	case errors.Is(err, thumbs.ErrUnsupported):
+		jsonErr(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fileErr(w, err)
+	default:
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		writeJSON(w, http.StatusOK, map[string]int{"w": pw, "h": ph})
+	}
+}
+
 // handlePoster stores a JPEG frame the browser captured from a video.
 func (s *Server) handlePoster(w http.ResponseWriter, r *http.Request) {
 	rel, _, fi, ok := s.statRel(w, r)

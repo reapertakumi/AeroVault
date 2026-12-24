@@ -8,4 +8,5 @@
     <color name="on_accent">#0B1626</color>
     <color name="bar">#080C14</color>
     <color name="danger">#FF7A74</color>
+    <color name="raised">#22304A</color>
 </resources>

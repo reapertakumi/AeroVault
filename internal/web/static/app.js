@@ -370,6 +370,7 @@
   function route() {
     const h = location.hash || '#/home';
     closeMenu();
+    closeViewer(); // Back in the browser
     if (h.startsWith('#/files')) {
       const p = h.slice(7).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join('/');
       const next = p.replace(/\/+$/, '') || '/';
@@ -477,6 +478,13 @@
   const searchHint = () => { $('search').placeholder = small.matches ? 'Search' : 'Search files, photos and text inside them'; };
   small.addEventListener('change', searchHint);
   searchHint();
+
+  // a keyboard takes a good part of the height
+  let tallest = innerHeight;
+  addEventListener('resize', () => {
+    if (innerHeight > tallest || !small.matches) tallest = innerHeight;
+    document.body.classList.toggle('typing', small.matches && innerHeight < tallest * 0.75 && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName));
+  });
 
   // the top bar is clear over the picture and gets a ground once you scroll
   const onScroll = () => document.body.classList.toggle('scrolled', scrollY > 8);
@@ -634,7 +642,7 @@
     const k = kindOf(f.name);
     if (k === 'video') {
       if (!container.classList.contains('mini')) container.append(el('span', { class: 'play' }, icon('play')));
-      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p });
+      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
       img.onload = () => img.classList.add('ok');
       img.onerror = () => { img.remove(); queuePoster(p, f, container); };
       img.src = thumbURL(p, f.mtime);
@@ -646,7 +654,7 @@
     if (THUMBABLE.includes(e)) src = thumbURL(p, f.mtime);
     else if (BROWSER_IMG.includes(e) && f.size < 15e6) src = contentURL(p);
     if (!src) return;
-    const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p });
+    const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
     img.onload = () => img.classList.add('ok');
     img.onerror = () => {
       // thumbnail failed (e.g. too big to decode on the Pi): let the browser try the original
@@ -1347,10 +1355,10 @@
   }
   const savePoster = (p, blob) =>
     fetch(`/api/thumb?path=${q(p)}`, { method: 'POST', headers: { 'X-AV': '1', 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
-  async function capturePoster({ p, container }) {
+  async function capturePoster({ p, f, container }) {
     const blob = await grabFrame(contentURL(p));
     if (!blob) return;
-    const img = el('img', { alt: '', draggable: 'false', 'data-of': p });
+    const img = el('img', { alt: '', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
     img.onload = () => img.classList.add('ok');
     img.src = URL.createObjectURL(blob);
     if (container.isConnected) container.append(img);
@@ -1709,6 +1717,19 @@
     draw();
   }
 
+  // The Android app asks this first when you press Back: it closes what is on
+  // top. false: nothing was open, so the app goes a page back.
+  window.avBack = () => {
+    const dlg = [...document.querySelectorAll('dialog[open]')].pop();
+    if (menuOpen()) closeMenu();
+    else if (dlg) dlg.close('');
+    else if (isOpen($('viewer'))) closeViewer();
+    else if (isOpen($('editor'))) closeEditor();
+    else if (selected.size) { selected.clear(); refreshSel(); }
+    else return false;
+    return true;
+  };
+
   // ---------- viewer ----------
   let vItems = [];
   let vIndex = 0;
@@ -1730,38 +1751,77 @@
     if (near && near.classList.contains('map-pin')) { const i = near.querySelector('img'); return seen(i) ? i : null; }
     return all.find((i) => near && near.contains(i)) || all[0] || null;
   }
+  // How big a picture really is. Asked for as soon as you point at a preview or
+  // touch it, so it is known when the click comes and the picture can fly
+  // straight to its final size.
+  const sizes = new Map(); // path|mtime -> {w, h} | a promise of it | null: unknown
+  const PREVIEW = 2048; // the sharp picture is never bigger than this
+  function askSize(path, mtime) {
+    const k = path + '|' + mtime;
+    if (sizes.has(k) || !THUMBABLE.includes(ext(path))) return sizes.get(k);
+    const job = fetch('/api/size?path=' + q(path) + '&v=' + mtime).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((d) => { sizes.set(k, d); return d; });
+    sizes.set(k, job);
+    return job;
+  }
+  const knownSize = (f) => {
+    const d = sizes.get(f.path + '|' + f.mtime);
+    if (!d || !d.w) return null;
+    const k = ext(f.name) === 'gif' ? 1 : Math.min(1, PREVIEW / Math.max(d.w, d.h));
+    return { w: d.w * k, h: d.h * k };
+  };
+  for (const ev of ['pointerover', 'pointerdown']) {
+    document.addEventListener(ev, (e) => {
+      const box = e.target.closest && e.target.closest('.tile, .ph, .row');
+      const i = box && box.querySelector('img[data-of]');
+      if (i) askSize(i.dataset.of, i.dataset.v);
+    }, { passive: true });
+  }
+
   // fly moves a picture between its thumbnail and its place on the stage. The
   // frame and the picture in it are only scaled, which the graphics chip does
   // by itself, and the crop of the thumbnail opens up on the way.
   function fly(pic, from, to, big, done) {
     const box = el('div', { class: 'v-fly' }, pic);
-    box.style.width = big.width + 'px';
-    box.style.height = big.height + 'px';
-    const outer = [], inner = [];
-    for (let i = 0; i <= 20; i++) {
-      const t = 1 - (1 - i / 20) ** 3, at = (k) => from[k] + (to[k] - from[k]) * t;
-      const sx = at('width') / big.width, sy = at('height') / big.height, k = Math.max(sx, sy);
-      outer.push({ transform: `translate(${at('left')}px, ${at('top')}px) scale(${sx}, ${sy})` });
-      inner.push({ transform: `scale(${k / sx}, ${k / sy})` });
-    }
+    let run = 0, over = false;
+    const end = () => { if (over) return; over = true; if (flying === me) flying = null; done(); box.remove(); };
+    const go = (from, to, big, ms) => {
+      const n = ++run, outer = [], inner = [];
+      box.style.width = big.width + 'px';
+      box.style.height = big.height + 'px';
+      for (let i = 0; i <= 24; i++) {
+        const t = 1 - (1 - i / 24) ** 3, at = (k) => from[k] + (to[k] - from[k]) * t;
+        const sx = at('width') / big.width, sy = at('height') / big.height, k = Math.max(sx, sy);
+        outer.push({ transform: `translate(${at('left')}px, ${at('top')}px) scale(${sx}, ${sy})` });
+        inner.push({ transform: `scale(${k / sx}, ${k / sy})` });
+      }
+      for (const a of [...box.getAnimations(), ...pic.getAnimations()]) a.cancel();
+      const o = { duration: ms, easing: 'linear', fill: 'both' };
+      pic.animate(inner, o);
+      box.animate(outer, o).onfinish = () => { if (n === run) end(); };
+    };
+    // aim: the place it flies to turned out to be another; it bends there from
+    // where it is now
+    const me = { end, aim: (to) => go(box.getBoundingClientRect(), to, to, 240) };
     $('viewer').append(box);
-    const o = { duration: 280, easing: 'linear', fill: 'both' };
-    const a = box.animate(outer, o);
-    pic.animate(inner, o);
-    let over = false;
-    const end = () => { if (over) return; over = true; if (flying === end) flying = null; done(); box.remove(); };
-    a.onfinish = end;
-    flying = end;
+    go(from, to, big, 300);
+    flying = me;
   }
-  const land = () => { if (flying) flying(); };
+  const land = () => { if (flying) flying.end(); };
 
-  function openViewer(items, index) {
+  let opening = 0;
+  async function openViewer(items, index) {
     if (index < 0) return;
+    const f = items[index], n = ++opening;
+    if (kindOf(f.name) === 'image' && !calm.matches) {
+      const d = askSize(f.path, f.mtime);
+      if (d && d.then) { await Promise.race([d, nap(120)]); if (n !== opening) return; }
+    }
     land();
     const v = $('viewer');
     vItems = items;
     vIndex = index;
-    const thumb = calm.matches ? null : thumbOf(items[index].path);
+    const thumb = calm.matches ? null : thumbOf(f.path);
     const from = thumb && thumb.getBoundingClientRect();
     // without its scrollbar the page would jump to the right
     const wide = document.body.offsetWidth;
@@ -1782,6 +1842,7 @@
   }
   function closeViewer() {
     const v = $('viewer');
+    opening++;
     if (!isOpen(v)) return;
     land();
     const node = vMedia, f = vItems[vIndex];
@@ -1836,11 +1897,14 @@
     node._f = f;
     const small = THUMBABLE.includes(e) && e !== 'gif';
     const spin = node._spin = el('div', { class: 'spinner' });
+    const real = knownSize(f);
+    if (real) shape(node, real.w, real.h, real.w);
     const under = (i) => {
       if (node._sharp) return;
+      node.style.backgroundImage = `url("${i.currentSrc || i.src}")`;
+      if (real) return;
       // a thumbnail smaller than thumbnails get is the whole picture
       shape(node, i.naturalWidth, i.naturalHeight, small && Math.max(i.naturalWidth, i.naturalHeight) >= 480 ? 0 : i.naturalWidth);
-      node.style.backgroundImage = `url("${i.currentSrc || i.src}")`;
     };
     if (thumb) under(thumb);
     else if (small) { const t = new Image(); t.onload = () => under(t); t.src = thumbURL(p, f.mtime); }
@@ -1851,7 +1915,10 @@
         const was = node.isConnected && node.offsetWidth;
         shape(node, w || 1000, h || 1000, w);
         const now = was && node.offsetWidth; // a picture smaller than the screen settles to its own size
-        if (now && Math.abs(was / now - 1) > 0.02 && !calm.matches) node.animate([{ scale: was / now }, { scale: 1 }], { duration: 220, easing: EASE });
+        if (now && Math.abs(was / now - 1) > 0.02 && !calm.matches) {
+          if (flying && vMedia === node) flying.aim(node.getBoundingClientRect());
+          else node.animate([{ scale: was / now }, { scale: 1 }], { duration: 260, easing: EASE });
+        }
       }
       node.decode().catch(() => {}).then(() => { node.style.backgroundImage = ''; node.alt = f.name; spin.remove(); });
     };
@@ -1899,6 +1966,11 @@
     if (k === 'video') {
       node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumb ? thumb.currentSrc || thumb.src : thumbURL(p, f.mtime) });
       if (thumb) shape(node, thumb.naturalWidth, thumb.naturalHeight, 1400);
+      else { // its shape is not known yet: it comes in once it is
+        node.classList.add('wait');
+        for (const ev of ['loadeddata', 'error']) node.addEventListener(ev, () => node.classList.remove('wait'), { once: true });
+        setTimeout(() => node.classList.remove('wait'), 2500);
+      }
       node.onerror = () => node.replaceWith(fileCard(f, p, 'Your browser cannot play this video format. Download it to play it in VLC or another player.'));
       // A browser without an HEVC (H.265) decoder plays the sound but no picture:
       // iPhones record HEVC by default, so say what is going on instead of a black box.
@@ -1941,6 +2013,7 @@
   }
   function preloadNeighbour(i) {
     const n = vItems[i];
+    if (n) askSize(n.path, n.mtime);
     if (n && kindOf(n.name) === 'image' && THUMBABLE.includes(ext(n.name)) && ext(n.name) !== 'gif') new Image().src = thumbURL(n.path, n.mtime, true);
   }
   // vGo slides to the item before or after; dx is how far a finger has already
@@ -2607,6 +2680,7 @@
 
   async function loadHealth() {
     clearTimeout(hlTimer);
+    if (document.hidden) { hlTimer = setTimeout(loadHealth, 5000); return; } // nobody is looking: leave the Pi alone
     let d;
     try { d = await api('GET', '/api/admin/health'); } catch (e) { return; }
     if (view !== 'admin' || serverTab !== 'overview') return;

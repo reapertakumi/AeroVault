@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -42,6 +43,9 @@ public class MainActivity extends Activity {
     private TextView offlineText;
     private ValueCallback<Uri[]> fileCallback;
     private String loaded = "";
+    private View full; // a video playing full screen
+    private WebChromeClient.CustomViewCallback fullDone;
+    private FrameLayout root;
     private File photo; // being taken with the camera, for an upload
 
     @Override
@@ -75,9 +79,11 @@ public class MainActivity extends Activity {
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void buildViews() {
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.bg));
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true); // phone-test.yml looks inside
         web = new WebView(this);
+        web.setDefaultFocusHighlightEnabled(false); // no square around what was tapped
         web.setBackgroundColor(getColor(R.color.bg));
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -99,6 +105,11 @@ public class MainActivity extends Activity {
         Button kept = new Button(this);
         kept.setText("Files on this phone");
         kept.setOnClickListener(v -> startActivity(new Intent(this, OfflineActivity.class)));
+        for (Button x : new Button[]{retry, kept, change}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
+            x.setLayoutParams(lp);
+        }
         offline.addView(offlineText);
         offline.addView(retry);
         offline.addView(kept);
@@ -150,12 +161,44 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Android took the page's memory for another app: start it again
+                root.removeView(web);
+                web.destroy();
+                web = null;
+                recreate();
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
             }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View v, CustomViewCallback cb) {
+                if (full != null) {
+                    cb.onCustomViewHidden();
+                    return;
+                }
+                full = v;
+                fullDone = cb;
+                v.setBackgroundColor(0xFF000000);
+                root.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                bars(false);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (full == null) return;
+                root.removeView(full);
+                full = null;
+                fullDone = null;
+                bars(true);
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -250,9 +293,36 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (web != null && offline.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (full != null) {
+            WebChromeClient.CustomViewCallback cb = fullDone;
+            root.removeView(full);
+            full = null;
+            fullDone = null;
+            bars(true);
+            cb.onCustomViewHidden();
+            return;
+        }
+        if (web == null || offline.getVisibility() == View.VISIBLE) {
+            super.onBackPressed();
+            return;
+        }
+        // the page first closes what is open on top: a menu, a dialog, a photo
+        web.evaluateJavascript("!!(window.avBack && window.avBack())", closed -> {
+            if ("true".equals(closed) || web == null) return;
+            if (web.canGoBack()) web.goBack();
+            else moveTaskToBack(true); // stays ready: opening it again is instant
+        });
     }
+
+    @SuppressWarnings("deprecation")
+    private void bars(boolean show) {
+        getWindow().getDecorView().setSystemUiVisibility(show ? lightBars : View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        if (show) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private int lightBars; // dark signs on the bars, for a light theme
 
     @Override
     protected void onPause() {
@@ -282,6 +352,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean canCapture() {
             return true;
+        }
+
+        /** Paints the bars above and below the page in the colours of its theme. */
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public void setBars(String top, String bottom, boolean light) {
+            final int t, b;
+            try {
+                t = android.graphics.Color.parseColor(top);
+                b = android.graphics.Color.parseColor(bottom);
+            } catch (RuntimeException e) {
+                return;
+            }
+            runOnUiThread(() -> {
+                getWindow().setStatusBarColor(t);
+                getWindow().setNavigationBarColor(b);
+                root.setBackgroundColor(t);
+                lightBars = light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0;
+                if (full == null) getWindow().getDecorView().setSystemUiVisibility(lightBars);
+            });
         }
 
         @JavascriptInterface

@@ -49,6 +49,8 @@ public class OfflineActivity extends Activity {
         ListView list = new ListView(this);
         adapter = new Adapter();
         list.setAdapter(adapter);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(getColor(R.color.surface)));
+        list.setDividerHeight(1);
         list.setOnItemClickListener((p, v, pos, id) -> open(items.get(pos)));
         list.setOnItemLongClickListener((p, v, pos, id) -> {
             ask(items.get(pos));

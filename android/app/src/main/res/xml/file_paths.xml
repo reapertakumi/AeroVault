@@ -2,4 +2,5 @@
 <paths>
     <files-path name="offline" path="offline/" />
     <cache-path name="camera" path="camera/" />
+    <cache-path name="update" path="update/" />
 </paths>
