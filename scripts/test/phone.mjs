@@ -25,7 +25,7 @@ function ui() {
     try {
       const x = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
       const out = [...x.matchAll(/<node ([^>]*)>/g)].map((m) => {
-        const at = (k) => unxml((m[1].match(new RegExp(`(?:^| )${k}="([^"]*)"`)) || [])[1] || '');
+        const at = (k) => { const v = m[1].match(new RegExp(`(?:^| )${k}=(?:"([^"]*)"|'([^']*)')`)) || []; return unxml(v[1] ?? v[2] ?? ''); }; // '...' when the text has a " in it
         const b = at('bounds').match(/\d+/g) || [0, 0, 0, 0];
         return { text: at('text'), id: at('resource-id').split('/').pop(), pkg: at('package'), cls: at('class').split('.').pop(), checked: at('checked') === 'true', x: (+b[0] + +b[2]) / 2, y: (+b[1] + +b[3]) / 2, h: b[3] - b[1] };
       });
@@ -181,7 +181,7 @@ async function main() {
       check(f + ' opens straight to its size', over <= 3, `from ${w[0]} to ${end}, but ${over} px too big on the way`);
     }
     shot('viewer-' + f);
-    await tap(f === 'photo.jpg' ? '#v-delete' : '#v-versions');
+    await tap('#v-versions');
     check('  a dialog opens over it', await until("!!document.querySelector('dialog[open]')"));
     if (f === 'clip.mp4') shot('dialog-over-video');
     await nap(500);
@@ -235,8 +235,6 @@ async function main() {
   shot('which-photos');
   await press('All of them', false);
   check('the switch stays on', !!ui().find((n) => n.id === 'enabled' && n.checked));
-  if (!ui().find((n) => n.id === 'wifi') ) sh('input swipe 540 1700 540 500 250');
-  await nap(400);
   const day = new Date(), year = day.getFullYear();
   let up = '';
   for (let i = 0; i < 45 && !up; i++) {
