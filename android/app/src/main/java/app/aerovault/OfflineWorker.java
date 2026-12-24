@@ -90,13 +90,13 @@ public class OfflineWorker extends Worker {
                 long[] st = there.get(Offline.base(it.path));
                 if (st == null) {
                     it.state = it.have ? "No longer on AeroVault: this is the last copy" : "Not found on AeroVault";
-                    Offline.put(c, it);
+                    Offline.update(c, it);
                     continue;
                 }
                 if (it.have && st[0] == it.size && st[1] == it.mtime && it.file(c).length() == it.size) {
                     if (!it.state.isEmpty()) {
                         it.state = "";
-                        Offline.put(c, it);
+                        Offline.update(c, it);
                     }
                     continue;
                 }
@@ -105,12 +105,12 @@ public class OfflineWorker extends Worker {
                 offline = true;
                 if (!it.have) {
                     it.state = "Waiting for AeroVault";
-                    Offline.put(c, it);
+                    Offline.update(c, it);
                 }
                 break;
             } catch (Uploader.Stop e) {
                 it.state = e.getMessage();
-                Offline.put(c, it);
+                Offline.update(c, it);
                 return Result.success();
             }
         }
@@ -175,6 +175,6 @@ public class OfflineWorker extends Worker {
         it.size = f.length();
         it.mtime = mtime;
         it.state = "";
-        Offline.put(c, it);
+        Offline.update(c, it);
     }
 }

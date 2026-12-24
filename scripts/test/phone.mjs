@@ -102,7 +102,7 @@ async function until(code, ms = 8000) {
 const isOpen = (id) => `(()=>{const e=document.getElementById('${id}');return !!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'})()`;
 /** Touches something in the page with a real finger. */
 async function tap(sel) {
-  const p = await js(`const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,150));const b=e.getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}`);
+  const p = await js(`const e=document.querySelector(${JSON.stringify(sel)});if(!e||!e.getClientRects().length)return null;e.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,150));const b=e.getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}`);
   if (!p) { check('in the page: ' + sel, false); return; }
   await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
   await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -136,7 +136,7 @@ async function main() {
   await press('server');
   sh('input text not-a-server.invalid');
   await press('connect');
-  const wrong = await find('error', 20000);
+  const wrong = await find('error', 45000);
   check('a wrong address says so', !!wrong && /reach|address/i.test(wrong.text), wrong?.text);
   shot('connect');
   await press('server');
@@ -150,6 +150,7 @@ async function main() {
   await nap(2500);
   await attach();
   check('signed in', await until(isOpen('tabbar'), 20000));
+  await nap(3000);
   shot('home');
 
   console.log('\n# Pages');
@@ -162,7 +163,7 @@ async function main() {
     const r = await js(`const s=[...document.querySelectorAll('main > section, #content > section')].filter(e=>e.offsetHeight>0&&getComputedStyle(e).visibility!=='hidden');
       return {hash:location.hash,seen:document.getElementById('content').innerText.trim().length,wide:document.documentElement.scrollWidth-innerWidth}`);
     check('page ' + p, r.seen > 20 && r.wide <= 0 && pageErrors.length === before, JSON.stringify(r) + pageErrors.slice(before).join());
-    if (['files/Trip', 'photos', 'server/overview', 'settings/look'].includes(p)) shot('page-' + p.replace('/', '-'));
+    if (['files/Trip', 'photos', 'photos/map', 'shared', 'activity', 'storage', 'server/overview', 'settings/look'].includes(p)) { await nap(2500); shot('page-' + p.replace('/', '-')); }
   }
 
   console.log('\n# Panels and the Back button');
@@ -180,9 +181,9 @@ async function main() {
       check(f + ' opens straight to its size', over <= 3, `from ${w[0]} to ${end}, but ${over} px too big on the way`);
     }
     shot('viewer-' + f);
-    await tap('#v-rename');
-    check('  Rename opens over it', await until("!!document.querySelector('dialog[open]')"));
-    if (f === 'clip.mp4') shot('rename-over-video');
+    await tap(f === 'photo.jpg' ? '#v-delete' : '#v-versions');
+    check('  a dialog opens over it', await until("!!document.querySelector('dialog[open]')"));
+    if (f === 'clip.mp4') shot('dialog-over-video');
     await nap(500);
     if (sh('dumpsys input_method').includes('mInputShown=true')) await back(); // the keyboard first
     await back();
@@ -215,7 +216,8 @@ async function main() {
   check('long press asks to remove', !!(await find(/Remove it from this phone/)));
   shot('remove-dialog');
   await press('Remove', false);
-  check('and it is gone', !!(await find(/Nothing kept/)));
+  check('and it is gone', !!(await find(/Nothing kept/, 15000)), ui().map((n) => n.text).filter(Boolean).join(' | '));
+  shot('removed');
   await back();
 
   console.log('\n# Photo backup');

@@ -2680,7 +2680,6 @@
 
   async function loadHealth() {
     clearTimeout(hlTimer);
-    if (document.hidden) { hlTimer = setTimeout(loadHealth, 5000); return; } // nobody is looking: leave the Pi alone
     let d;
     try { d = await api('GET', '/api/admin/health'); } catch (e) { return; }
     if (view !== 'admin' || serverTab !== 'overview') return;

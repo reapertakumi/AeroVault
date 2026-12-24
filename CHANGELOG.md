@@ -14,7 +14,6 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - **Adapt**, a theme that takes its colours from the picture at the top and changes with it
 - **Smoother**: the mark in the menu, tabs and choices slides to what you pick, pages fade in, and scrollbars are thin. Photos and videos open out of their preview and go back into it, and on phones they follow your finger when you swipe. Menus, dialogs, lists and buttons move too, and on phones *More* and *Add* stay open until you tap outside them. A page now loads out of sight and comes in complete, and the filter in Photos no longer loads the pictures again. Dropdowns are the app's own
 - **Photos open straight to their own size**, small or big, without a jump at the end. *Rename* and the other dialogs no longer stutter over a photo or a video
-- Server → Overview stops asking the Pi for numbers while its tab is hidden
 - **More styles**: eight themes (Midnight, Light, System, Black for OLED screens, Nord, Forest, Sepia, High contrast), compact or roomy spacing, small or large text, square or round corners. Each folder remembers grid or list and its sort order
 - **Your own name, logo and wallpaper** (Admin): shown in the menu, the browser tab, the sign-in page and on Home
 - **Old backups are cleaned up everywhere**: unfinished snapshots left by a crash or power cut are deleted, and the optional rclone copy now deletes `history/` folders older than `HISTORY_DAYS` (30 days) instead of growing forever

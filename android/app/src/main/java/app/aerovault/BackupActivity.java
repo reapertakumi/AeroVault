@@ -89,8 +89,6 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
         });
         permission.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", getPackageName(), null))));
-        ((TextView) findViewById(R.id.server)).setText("Connected to " + Prefs.server(this)
-                + "\n" + new DoneDb(this).count() + " photos and videos backed up from this phone · app " + BuildConfig.VERSION_NAME);
         findViewById(R.id.update).setOnClickListener(v -> Updates.check(this, true));
         findViewById(R.id.change).setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
     }
@@ -240,6 +238,9 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
     }
 
     private void refresh() {
+        int n = new DoneDb(this).count();
+        ((TextView) findViewById(R.id.server)).setText("Connected to " + Prefs.server(this)
+                + "\n" + n + (n == 1 ? " photo or video" : " photos and videos") + " backed up from this phone\nVersion " + BuildConfig.VERSION_NAME);
         boolean all = BackupWorker.canRead(this);
         boolean some = Build.VERSION.SDK_INT >= 34
                 && checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED;

@@ -70,6 +70,11 @@ final class Offline {
         }
     }
 
+    /** What the background download found out, unless the file was removed meanwhile. */
+    static synchronized void update(Context c, Item it) {
+        if (has(c, it.path)) put(c, it);
+    }
+
     static boolean has(Context c, String path) {
         return prefs(c).contains(path);
     }

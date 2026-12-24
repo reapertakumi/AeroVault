@@ -93,6 +93,8 @@ public class SetupActivity extends Activity {
             fail("That does not look like an address. Example: http://192.168.1.10:8080");
             return;
         }
+        ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(server.getWindowToken(), 0); // an answer would end up behind it
         busy(true);
         bg.execute(() -> check(url, 0));
     }
