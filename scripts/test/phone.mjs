@@ -125,7 +125,7 @@ async function main() {
   const { readFileSync } = await import('node:fs');
   await api('POST', '/api/setup', { username: 'demo', password: 'demo-pass-12345' });
   await api('POST', '/api/files/mkdir', { path: '/Trip' });
-  for (const n of ['small.jpg', 'photo.jpg', 'clip.mp4']) await api('PUT', '/api/files/content?overwrite=1&path=/Trip/' + n, readFileSync('media/' + n), 'application/octet-stream');
+  for (const n of ['small.jpg', 'photo.jpg', 'clip.webm']) await api('PUT', '/api/files/content?overwrite=1&path=/Trip/' + n, readFileSync('media/' + n), 'application/octet-stream');
   await api('PUT', '/api/files/content?overwrite=1&path=/Trip/notes.txt', 'hello from the test', 'text/plain');
 
   sh('logcat -c; logcat -b crash -c');
@@ -170,24 +170,25 @@ async function main() {
   const width = `Math.round((document.querySelector('.v-fly')||document.querySelector('.v-stage>img')).getBoundingClientRect().width)`;
   await js("location.hash='#/files/Trip'");
   await nap(1500);
-  for (const f of ['small.jpg', 'photo.jpg', 'clip.mp4']) {
+  for (const f of ['small.jpg', 'photo.jpg', 'clip.webm']) {
     const sel = `[data-path="/Trip/${f}"] .thumb`;
-    if (f !== 'clip.mp4') await js(`window.ws_=[];const f=()=>{try{const e=document.querySelector('.v-fly')||document.querySelector('.v-stage>img');if(e&&getComputedStyle(e).visibility!=='hidden')ws_.push(${width})}catch{}if(ws_.length<400)requestAnimationFrame(f)};f()`);
+    if (f !== 'clip.webm') await js(`window.ws_=[];const f=()=>{try{const e=document.querySelector('.v-fly')||document.querySelector('.v-stage>img');if(e&&getComputedStyle(e).visibility!=='hidden')ws_.push(${width})}catch{}if(ws_.length<400)requestAnimationFrame(f)};f()`);
     await tap(sel);
     check(f + ' opens', await until(isOpen('viewer')));
     await nap(1200);
-    if (f !== 'clip.mp4') {
+    if (f !== 'clip.webm') {
       const w = await js('return ws_'), end = w.at(-1), over = Math.max(...w) - Math.max(end, w[0]);
       check(f + ' opens straight to its size', over <= 3, `from ${w[0]} to ${end}, but ${over} px too big on the way`);
     }
     shot('viewer-' + f);
     await tap('#v-versions');
     check('  a dialog opens over it', await until("!!document.querySelector('dialog[open]')"));
-    if (f === 'clip.mp4') shot('dialog-over-video');
+    if (f === 'clip.webm') shot('dialog-over-video');
     await nap(500);
-    if (sh('dumpsys input_method').includes('mInputShown=true')) await back(); // the keyboard first
+    const ime = sh('dumpsys input_method | grep -E "mInputShown|mImeWindowVis|mShowRequested|mServedView|mCurrentFocus"').trim();
+    await js("window.backs=[];if(!window.avBack0){window.avBack0=window.avBack;window.avBack=()=>{const r=avBack0();backs.push([Math.round(performance.now()),r]);return r}}");
     await back();
-    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), top());
+    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash,backs]`)) + '\n' + ime + '\n' + sh('logcat -d -t 60'));
     await back();
     check('  Back closes the picture, not the page', await until(`!${isOpen('viewer')}&&location.hash.includes('Trip')`));
   }
@@ -322,7 +323,7 @@ async function usage() {
     console.log(`${name.padEnd(34)} ${mem(p).toFixed(0).padStart(5)} MB  ${used.toFixed(1).padStart(6)} % of one core (${cores} in the emulator)`);
   };
   await js("location.hash='#/home'");
-  await nap(2500);
+  await nap(8000);
   await measure('open, nobody touching it', () => nap(10000));
   await measure('clicking through pages', async () => { for (const p of ['files/', 'photos', 'starred', 'files/Trip', 'home', 'storage']) { await js(`location.hash='#/${p}'`); await nap(1300); } });
   await js("location.hash='#/files/Trip'");
