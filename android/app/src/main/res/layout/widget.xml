@@ -50,6 +50,6 @@
         android:paddingEnd="14dp"
         android:text="Back up now"
         android:textAllCaps="false"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/on_accent"
         android:textSize="13sp" />
 </LinearLayout>

@@ -54,7 +54,6 @@
     return s;
   }
   const icon = (name, cls) => svgUse('i-' + name, cls); // Lucide line icon
-  const ficon = (name, cls) => svgUse('m-' + name, cls); // Material file icon
 
   const join = (dir, name) => (dir === '/' ? '' : dir) + '/' + name;
   const parent = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
@@ -98,52 +97,64 @@
   const THUMBABLE = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
   const BROWSER_IMG = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp'];
 
+  // line icons, one set for the whole app
   const FILE_ICON = {
-    image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif', 'tif', 'tiff', 'ico', 'raw', 'dng', 'cr2', 'nef', 'arw'],
-    video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', '3gp', 'avi', 'wmv', 'flv'],
-    audio: ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'wma', 'aiff'],
-    pdf: ['pdf'], zip: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'zst', 'xz', 'bz2'],
-    word: ['doc', 'docx', 'odt', 'rtf', 'pages'], table: ['xls', 'xlsx', 'ods', 'csv', 'tsv', 'numbers'],
-    powerpoint: ['ppt', 'pptx', 'odp', 'key'], document: ['txt', 'text'], markdown: ['md', 'markdown'],
-    javascript: ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx'], python: ['py'], go: ['go'], html: ['html', 'htm'],
-    css: ['css', 'scss', 'sass', 'less'], json: ['json'], xml: ['xml'], yaml: ['yaml', 'yml', 'toml'],
-    console: ['sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd'], database: ['db', 'sqlite', 'sqlite3', 'sql'],
-    font: ['ttf', 'otf', 'woff', 'woff2'], lock: ['lock'], key: ['pem', 'key', 'crt', 'cer', 'pub', 'kdbx'],
-    exe: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm', 'appimage'], svg: ['svg'], log: ['log'],
-    settings: ['ini', 'conf', 'cfg', 'env', 'config'], android: ['apk', 'aab'], disc: ['iso', 'img'],
-    '3d': ['obj', 'stl', 'fbx', 'glb', 'gltf', 'blend', '3mf'],
+    image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif', 'tif', 'tiff', 'ico', 'raw', 'dng', 'cr2', 'nef', 'arw', 'svg'],
+    film: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv', '3gp', 'avi', 'wmv', 'flv'],
+    music: ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'wma', 'aiff'],
+    archive: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'zst', 'xz', 'bz2', 'iso', 'img'],
+    table: ['xls', 'xlsx', 'ods', 'csv', 'tsv', 'numbers', 'db', 'sqlite', 'sqlite3', 'sql'],
+    monitor: ['ppt', 'pptx', 'odp', 'key'],
+    code: ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'py', 'go', 'html', 'htm', 'css', 'scss', 'sass', 'less', 'json', 'xml', 'yaml', 'yml', 'toml',
+      'rb', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'lua', 'swift', 'vue', 'svelte'],
+    terminal: ['sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd'], type: ['ttf', 'otf', 'woff', 'woff2'],
+    lock: ['lock'], 'key-round': ['pem', 'crt', 'cer', 'pub', 'kdbx'],
+    package: ['exe', 'msi', 'dmg', 'pkg', 'deb', 'rpm', 'appimage', 'obj', 'stl', 'fbx', 'glb', 'gltf', 'blend', '3mf'],
+    settings: ['ini', 'conf', 'cfg', 'env', 'config'], smartphone: ['apk', 'aab'],
   };
   const EXT_ICON = {};
   for (const [ic, list] of Object.entries(FILE_ICON)) for (const e of list) EXT_ICON[e] = ic;
   const FOLDER_ICON = [
-    [/^(photos?|pictures?|images?|camera|dcim|screenshots?|wallpapers?|foto)$/i, 'folder-images'],
-    [/^(videos?|movies?|films?|clips?|recordings?)$/i, 'folder-video'],
-    [/^(music|audio|songs?|podcasts?|sounds?)$/i, 'folder-audio'],
-    [/^(documents?|docs?|papers?|notes?|books?)$/i, 'folder-docs'],
-    [/^(downloads?)$/i, 'folder-download'],
-    [/^(desktop)$/i, 'folder-desktop'],
-    [/^(backups?|archives?|old)$/i, 'folder-archive'],
-    [/^(shared?|public|family)$/i, 'folder-shared'],
-    [/^(projects?|code|src|dev|repos?)$/i, 'folder-src'],
+    [/^(photos?|pictures?|images?|camera|dcim|screenshots?|wallpapers?|foto)$/i, 'images'],
+    [/^(videos?|movies?|films?|clips?|recordings?)$/i, 'film'],
+    [/^(music|audio|songs?|podcasts?|sounds?)$/i, 'music'],
+    [/^(documents?|docs?|papers?|notes?|books?)$/i, 'file-text'],
+    [/^(downloads?)$/i, 'download'],
+    [/^(desktop)$/i, 'monitor'],
+    [/^(backups?|archives?|old)$/i, 'archive'],
+    [/^(shared?|public|family)$/i, 'users'],
+    [/^(projects?|code|src|dev|repos?)$/i, 'code'],
+    [/^(holidays?|vacations?|travel|trips?)$/i, 'plane'],
   ];
   // Folder colours and icons the user can choose ("Color & icon…"), after Crumbs.
   const FOLDER_COLORS = ['', '#8e8e93', '#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#a07553'];
   const FOLDER_ICONS = ['', 'image', 'film', 'music', 'file-text', 'code', 'briefcase', 'archive', 'heart', 'star', 'book-open',
     'gamepad-2', 'camera', 'graduation-cap', 'plane', 'house', 'wallet', 'lock', 'package', 'car', 'dumbbell', 'utensils',
     'gift', 'globe', 'users', 'cloud', 'download', 'monitor'];
-  function styledFolder(color, ic) {
-    const s = el('span', { class: 'fstyle' }, ficon('folder-tint'));
+  function folderIcon(color, ic) {
+    const s = icon(ic || 'folder', 'dir-ic');
     if (color) s.style.setProperty('--tint', color);
-    if (ic) s.append(icon(ic));
     return s;
   }
   function iconFor(name, isDir, f) {
-    if (isDir && f && (f.color || f.icon)) return styledFolder(f.color, f.icon);
-    if (isDir) {
-      for (const [re, ic] of FOLDER_ICON) if (re.test(name)) return ficon(ic);
-      return ficon('folder');
-    }
-    return ficon(EXT_ICON[ext(name)] || 'file');
+    if (!isDir) return icon(EXT_ICON[ext(name)] || 'file-text');
+    const known = FOLDER_ICON.find(([re]) => re.test(name));
+    return folderIcon(f && f.color, (f && f.icon) || (known && known[1]));
+  }
+  // The card of a folder, the same everywhere: icon, name and what is in it.
+  const itemCount = (n) => `${n.toLocaleString()} item${n === 1 ? '' : 's'}`;
+  function folderCard(f, sub, extra) {
+    const ic = el('span', { class: 'f-ic' }, iconFor(f.name, f.isDir, f));
+    if (f.color) ic.style.setProperty('--tint', f.color);
+    if (!f.isDir) addPreview(ic, f, f.path);
+    const dots = (f.tags || []).map(tagById).filter(Boolean).slice(0, 3).map((t) => {
+      const d = el('span', { class: 'dot', title: t.name });
+      if (t.color) d.style.setProperty('--tc', t.color);
+      return d;
+    });
+    return el('div', { class: 'folder' }, extra, ic,
+      el('div', { class: 'grow' }, el('div', { class: 'name', title: f.name }, f.name), el('div', { class: 'meta' }, sub)),
+      ...dots, el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')));
   }
 
   // ---------- toasts / api / modal ----------
@@ -211,6 +222,7 @@
   function openMenu(x, y, items, anchor) {
     const m = $('menu');
     menuAnchor = anchor || null;
+    $('tab-more').classList.toggle('on', anchor === $('tab-more'));
     m.replaceChildren(...items.filter(Boolean).map((it) => it === '-' ? el('hr') :
       el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
     m.classList.remove('hidden');
@@ -219,11 +231,11 @@
     m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
   }
   const menuOpen = () => !$('menu').classList.contains('hidden');
-  const closeMenu = () => { $('menu').classList.add('hidden'); menuAnchor = null; };
+  const closeMenu = () => { $('menu').classList.add('hidden'); $('tab-more').classList.remove('on'); menuAnchor = null; };
   function menuFrom(btn, items) {
     if (menuOpen() && menuAnchor === btn) return closeMenu();
     const r = btn.getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, items, btn);
+    openMenu(r.left, r.bottom + 6, items, btn);
   }
   // any click or tap outside the menu closes it (capture: nothing can swallow it)
   document.addEventListener('pointerdown', (e) => {
@@ -233,7 +245,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) closeMenu(); }, true);
   $('menu').addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('blur', closeMenu);
-  addEventListener('scroll', closeMenu, true);
+  addEventListener('scroll', (e) => { if (e.target !== $('menu')) closeMenu(); }, true);
   addEventListener('resize', closeMenu);
 
   // ---------- session ----------
@@ -245,24 +257,26 @@
     if (d.prefs && Object.keys(d.prefs).length) window.avTheme.apply(d.prefs);
     $('whoami').textContent = me.username;
     $('avatar').textContent = me.username.slice(0, 1);
-    $('role').textContent = me.isAdmin ? 'Administrator' : 'User';
-    $('nav-admin').classList.toggle('hidden', !me.isAdmin);
+    $('role').textContent = me.isAdmin ? 'Admin' : 'Member';
     const used = d.usedBytes || 0;
-    $('usage').textContent = (me.quotaBytes ? `${fmtSize(used)} of ${fmtSize(me.quotaBytes)} used` : `${fmtSize(used)} used`) +
-      (d.trashBytes ? ` · ${fmtSize(d.trashBytes)} in trash` : '');
+    $('usage').textContent = fmtSize(used);
+    $('usage-of').textContent = me.quotaBytes ? `used of ${fmtSize(me.quotaBytes)}` : 'used';
     refreshTrashCount();
     if (d.failedLogins && !sessionStorage.getItem('av.failedSeen')) {
       sessionStorage.setItem('av.failedSeen', '1');
       toast(`${d.failedLogins} failed sign-in attempt${d.failedLogins === 1 ? '' : 's'} since your last visit`, true, { label: 'See', run: showHistory });
     }
-    const pct = me.quotaBytes ? Math.min(100, (used / me.quotaBytes) * 100) : Math.min(100, 4 + Math.log10(1 + used / 1e6) * 14);
-    $('usage-bar').style.width = pct + '%';
-    $('usage-bar').classList.toggle('full', me.quotaBytes && pct > 90);
+    usageBar(me.quotaBytes ? (used / me.quotaBytes) * 100 : null);
+  }
+  function usageBar(pct) {
+    $('usage-bar').parentNode.classList.toggle('hidden', pct == null);
+    $('usage-bar').style.width = Math.min(100, pct || 0) + '%';
+    $('usage-bar').classList.toggle('full', pct > 90);
   }
 
-  $('btn-logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
+  async function signOut() { await api('POST', '/api/logout'); location.href = '/login'; }
+  $('btn-logout').onclick = signOut;
   $('btn-password').onclick = async () => {
-    $('settings').close();
     const v = await modal({ title: 'Change password', fields: [
       { id: 'cur', label: 'Current password', type: 'password' },
       { id: 'n1', label: 'New password (min 8 characters)', type: 'password' },
@@ -274,10 +288,9 @@
   };
 
   // ---------- routing ----------
-  const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'tags', 'connect', 'trash', 'activity', 'storage', 'admin'];
+  const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'tags', 'trash', 'activity', 'storage', 'admin', 'settings'];
   function route() {
     const h = location.hash || '#/home';
-    closeSidebar();
     closeMenu();
     if (h.startsWith('#/files')) {
       const p = h.slice(7).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join('/');
@@ -292,31 +305,70 @@
     else if (h === '#/photos/albums') { show('photos'); photoTab('albums'); loadAlbums(); }
     else if (h.startsWith('#/photos/albums/')) { show('photos'); photoTab('album'); loadAlbum(+h.slice(16)); }
     else if (h === '#/photos/map') { show('photos'); photoTab('map'); loadMap(); }
-    else if (h === '#/connect') { show('connect'); renderConnect(); }
+    else if (h === '#/connect') location.replace('#/server/connect'); // old addresses
+    else if (h === '#/admin') location.replace('#/server');
+    else if (/^#\/server(\/|$)/.test(h)) { show('admin'); loadServer(h.slice(9)); }
+    else if (/^#\/settings(\/|$)/.test(h)) { show('settings'); loadSettings(h.slice(11)); }
     else if (h === '#/trash') { show('trash'); loadTrash(); }
     else if (h === '#/storage') { show('storage'); loadStorage(); }
     else if (h === '#/activity') { show('activity'); loadActivity(true); }
     else if (h === '#/shared') { show('shared'); loadShared(); }
     else if (h.startsWith('#/tags/')) { show('tags'); loadTagView(+h.slice(7)); }
-    else if (h === '#/admin' && me && me.isAdmin) { show('admin'); loadHealth(); loadUsers(); loadBackups(); loadOffsite(); loadBrandCard(); loadUpdate(false).then(renderUpdateCard); }
     else location.hash = '#/home';
   }
   function show(v) {
+    if (view !== v) scrollTo(0, 0);
     view = v;
+    document.body.dataset.view = v;
     for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== v);
-    document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
-    document.querySelectorAll('#nav-tags a').forEach((a) => a.classList.toggle('active', v === 'tags' && a.getAttribute('href') === location.hash));
-    const canUpload = v === 'files';
-    $('btn-mkdir').classList.toggle('hidden', !canUpload);
+    markNav(v);
     if (v !== 'search') $('search').value = '';
     updateSelbar();
   }
+  function markNav(v) {
+    document.querySelectorAll('#sidebar a[data-view], #tabbar a[data-view]').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
+    document.querySelectorAll('#nav-tags a').forEach((a) => a.classList.toggle('active', v === 'tags' && a.getAttribute('href') === location.hash));
+  }
   addEventListener('hashchange', route);
 
-  // mobile sidebar
-  $('btn-menu').onclick = () => { $('sidebar').classList.add('open'); $('scrim').classList.remove('hidden'); };
-  $('scrim').onclick = closeSidebar;
-  function closeSidebar() { $('sidebar').classList.remove('open'); $('scrim').classList.add('hidden'); }
+  const small = matchMedia('(max-width: 760px)');
+  const searchHint = () => { $('search').placeholder = small.matches ? 'Search' : 'Search files, photos and text inside them'; };
+  small.addEventListener('change', searchHint);
+  searchHint();
+
+  // the top bar is clear over the picture and gets a ground once you scroll
+  const onScroll = () => document.body.classList.toggle('scrolled', scrollY > 8);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // Pages with tabs (Server, Settings): shows one panel, returns its name.
+  function pickTab(page, want, allowed) {
+    const t = allowed.includes(want) ? want : allowed[0];
+    $(page + '-tabs').querySelectorAll('a').forEach((a) => {
+      a.classList.toggle('hidden', !allowed.includes(a.dataset.t));
+      a.classList.toggle('on', a.dataset.t === t);
+      $(`${page}-${a.dataset.t}`).classList.toggle('hidden', a.dataset.t !== t);
+      if (a.dataset.t === t) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return t;
+  }
+  let serverTab = '';
+  const SERVER_LEAD = {
+    overview: 'How your AeroVault is doing', connect: 'Open your files from other apps and devices', users: 'Who can use this AeroVault',
+    backups: 'Copies of everything, tested after each backup', outside: 'Reach your files away from home', look: 'Make AeroVault yours',
+  };
+  function loadServer(want) {
+    const admin = me && me.isAdmin;
+    serverTab = pickTab('server', want, admin ? Object.keys(SERVER_LEAD) : ['connect']);
+    $('server-tabs').classList.toggle('hidden', !admin);
+    $('server-lead').textContent = SERVER_LEAD[serverTab];
+    document.title = 'Server · ' + window.avTheme.name();
+    if (serverTab === 'overview') { loadHealth(); loadUpdate(false).then(renderUpdateCard); }
+    if (serverTab === 'connect') renderConnect();
+    if (serverTab === 'users') loadUsers();
+    if (serverTab === 'backups') { loadBackups(); loadOffsite(); }
+    if (serverTab === 'look') loadBrandCard();
+  }
 
   // ---------- files ----------
   function renderCrumbs(target, path, onPick) {
@@ -358,13 +410,15 @@
     catch (e) { toast(e.message, true); if (cwd !== '/') location.hash = '#/files/'; return; }
     if (seq !== loadSeq) return;
     entries = data.entries;
+    const nd = entries.filter((f) => f.isDir).length, nf = entries.length - nd;
+    $('folder-count').textContent = [nd && `${nd.toLocaleString()} folder${nd === 1 ? '' : 's'}`, nf && `${nf.toLocaleString()} file${nf === 1 ? '' : 's'}`].filter(Boolean).join(', ');
     renderFiles();
   }
 
   function renderFiles() {
     shown = sorted(entries);
     const box = $('items');
-    box.className = mode === 'grid' ? 'grid' : 'list';
+    box.className = mode === 'grid' ? 'sections' : 'list';
     $('view-grid').classList.toggle('on', mode === 'grid');
     $('view-list').classList.toggle('on', mode === 'list');
     $('sort').value = sortBy;
@@ -378,28 +432,39 @@
   // Big folders are drawn a page at a time as you scroll, so a folder with
   // thousands of files opens at once and scrolls smoothly.
   const PAGE = 240;
-  let drawn = 0, moreObs = null;
+  let drawn = 0, moreObs = null, drawInto = null;
   function drawItems(box) {
     drawn = Math.min(shown.length, PAGE);
-    box.replaceChildren(...shown.slice(0, drawn).map((f) => (mode === 'grid' ? tile(f) : row(f))));
+    if (mode === 'grid') { // folders first as cards, then the files
+      const folders = el('div', { class: 'folders' }), files = el('div', { class: 'grid' });
+      const nd = shown.filter((f) => f.isDir).length;
+      box.replaceChildren(...(nd ? [el('h2', {}, 'Folders'), folders] : []), ...(nd < shown.length ? [nd ? el('h2', {}, 'Files') : null, files].filter(Boolean) : []));
+      drawInto = (list) => { for (const f of list) (f.isDir ? folders : files).append(tile(f)); };
+    } else {
+      box.replaceChildren();
+      drawInto = (list) => box.append(...list.map(row));
+    }
+    drawInto(shown.slice(0, drawn));
     if (moreObs) moreObs.disconnect();
+    document.querySelectorAll('.more-items').forEach((n) => n.remove());
     if (drawn < shown.length) {
       const more = el('div', { class: 'more-items' });
-      box.append(more);
+      box.after(more);
       moreObs = new IntersectionObserver((es) => {
         if (!es.some((e) => e.isIntersecting)) return;
         const next = shown.slice(drawn, drawn + PAGE);
         drawn += next.length;
-        more.before(...next.map((f) => (mode === 'grid' ? tile(f) : row(f))));
-        for (const n of more.parentNode.querySelectorAll('[data-path]')) n.classList.toggle('sel', selected.has(n.dataset.path));
-        if (drawn >= shown.length) { moreObs.disconnect(); more.remove(); }
+        drawInto(next);
+        for (const n of box.querySelectorAll('[data-path]')) n.classList.toggle('sel', selected.has(n.dataset.path));
+        if (drawn >= shown.length) moreObs.disconnect();
+        else { moreObs.unobserve(more); moreObs.observe(more); } // still in sight: go on
       }, { rootMargin: '1200px' });
       moreObs.observe(more);
     }
   }
 
   function metaLine(f) {
-    if (f.isDir) return fmtDate(f.mtime);
+    if (f.isDir) return f.items == null ? fmtDate(f.mtime) : itemCount(f.items);
     return fmtSize(f.size) + ' · ' + fmtDate(f.mtime) + (f.versions ? ` · ${f.versions} version${f.versions > 1 ? 's' : ''}` : '');
   }
 
@@ -434,9 +499,17 @@
 
   function tile(f) {
     const p = join(cwd, f.name);
+    if (f.isDir) {
+      const c = folderCard(f, metaLine(f), el('span', { class: 'tick', title: 'Select' }, icon('check')));
+      if (f.starred) c.querySelector('.name').append(el('span', { class: 'star-inline', title: 'Starred' }, icon('star')));
+      if (selected.has(p)) c.classList.add('sel');
+      c.dataset.path = p;
+      c.draggable = true;
+      wireItem(c, f, p);
+      return c;
+    }
     const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir, f));
-    if (f.color) thumb.style.setProperty('--tint', f.color);
-    if (!f.isDir) addPreview(thumb, f, p);
+    addPreview(thumb, f, p);
     const e = ext(f.name);
     if (!f.isDir && e && kindOf(f.name) !== 'image' && kindOf(f.name) !== 'video') thumb.append(el('span', { class: 'badge-kind' }, e.slice(0, 5)));
     if (f.starred) thumb.append(el('span', { class: 'star-badge', title: 'Starred' }, icon('star')));
@@ -457,7 +530,7 @@
       el('span', { class: 'tick', title: 'Select' }, icon('check')),
       mini,
       el('div', { class: 'name', title: f.name }, f.name, f.starred ? el('span', { class: 'star-inline', title: 'Starred' }, icon('star')) : null, tagChips(f.tags)),
-      el('div', { class: 'c' }, f.isDir ? '—' : fmtSize(f.size)),
+      el('div', { class: 'c' }, f.isDir ? (f.items == null ? '—' : itemCount(f.items)) : fmtSize(f.size)),
       el('div', { class: 'c date' }, f.mtime ? dateTimeFmt.format(new Date(f.mtime * 1000)) : '—'),
       el('div', { class: 'acts' },
         el('button', { class: 'icon-btn dl', title: 'Download' }, icon('download')),
@@ -606,14 +679,50 @@
   async function newFolder() {
     const v = await modal({ title: 'New folder', fields: [{ id: 'name', label: 'Folder name', value: '' }], ok: 'Create' });
     if (!v || !v.name.trim()) return;
-    try { await api('POST', '/api/files/mkdir', { path: join(cwd, v.name.trim()) }); loadFiles(); }
+    try { await api('POST', '/api/files/mkdir', { path: join(cwd, v.name.trim()) }); showCwd(); }
     catch (e) { toast(e.message, true); }
   }
-  $('btn-mkdir').onclick = (e) => menuFrom(e.currentTarget, [
-    { icon: 'folder-plus', label: 'Folder', run: newFolder },
-    { icon: 'file-text', label: 'Markdown note', run: () => newTextFile('md') },
-    { icon: 'file-plus', label: 'Text file', run: () => newTextFile('txt') },
-  ]);
+  // Everything new goes into the open folder; from other pages into My files.
+  const showCwd = () => { if (view === 'files') loadFiles(); else location.hash = filesHash(cwd); };
+  function addMenu() {
+    if (view !== 'files') cwd = '/';
+    return [
+      canCapture && { icon: 'camera', label: 'Take a photo', run: () => pickWithInput($('camera-input'), false) },
+      { icon: 'folder-plus', label: 'New folder', run: newFolder },
+      { icon: 'square-pen', label: 'Markdown note', run: () => newTextFile('md') },
+      { icon: 'file-plus', label: 'Text file', run: () => newTextFile('txt') },
+      '-',
+      { icon: 'cloud-upload', label: 'Upload files', run: pickFiles },
+      canPickFolder && { icon: 'folder-input', label: 'Upload folder', run: pickFolder },
+      '-',
+      { icon: 'inbox', label: 'Request files', run: requestFiles },
+    ];
+  }
+  async function requestFiles() {
+    const p = view === 'files' && cwd !== '/' ? cwd : await chooseFolder('Collect the files in', '/');
+    if (p === '/') return toast('Choose a folder inside My files', true);
+    if (p) openShare(p, true, 'request');
+  }
+  $('btn-add').onclick = (e) => menuFrom(e.currentTarget, addMenu());
+  $('tab-add').onclick = (e) => menuFrom(e.currentTarget, addMenu());
+  $('tab-more').onclick = (e) => {
+    const go = (h) => () => { location.hash = h; };
+    const app = window.AeroVaultApp;
+    menuFrom(e.currentTarget, [
+      { icon: 'share-2', label: 'Shared', run: go('#/shared') },
+      tags.length && { icon: 'tag', label: 'Tags', run: () => menuFrom($('tab-more'), tags.map((t) => ({ icon: 'tag', label: t.name, run: go('#/tags/' + t.id) }))) },
+      { icon: 'activity', label: 'Activity', run: go('#/activity') },
+      { icon: 'trash-2', label: 'Trash', run: go('#/trash') },
+      { icon: 'chart-pie', label: 'Storage', run: go('#/storage') },
+      { icon: 'server', label: 'Server', run: go('#/server') },
+      '-',
+      app && { icon: 'smartphone', label: 'Phone backup', run: () => app.openBackup() },
+      app && app.openOffline && { icon: 'download', label: 'On this phone', run: () => app.openOffline() },
+      !app && /Android/.test(navigator.userAgent) && { icon: 'smartphone', label: 'Get the Android app', run: () => { location.href = 'https://github.com/reapertakumi/AeroVault/releases/download/android/AeroVault.apk'; } },
+      { icon: 'settings', label: 'Settings', run: go('#/settings') },
+      { icon: 'log-out', label: 'Sign out', run: signOut },
+    ]);
+  };
 
   // right-click on an empty spot of a folder, like a desktop
   $('view-files').addEventListener('contextmenu', (e) => {
@@ -932,7 +1041,8 @@
       else searchFrom = '/';
       view = 'search';
       for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== 'search');
-      document.querySelectorAll('#nav a').forEach((a) => a.classList.remove('active'));
+      document.body.dataset.view = 'search';
+      markNav('search');
       updateSelbar();
     }
     renderFilters();
@@ -1125,15 +1235,19 @@
     photoObserver.observe($('timeline-more'));
     morePhotos();
   }
+  const photoDay = (m) => { // today's on their own, then by month
+    const d = new Date(m.mtime * 1000);
+    return d.toDateString() === new Date().toDateString() ? 'Today' : monthFmt.format(d);
+  };
   function morePhotos() {
     const tl = $('timeline');
     const end = Math.min(photoList.length, photoShown + 240);
     let lastMonth = tl.lastElementChild;
     for (let i = photoShown; i < end; i++) {
       const m = photoList[i];
-      const key = monthFmt.format(new Date(m.mtime * 1000));
+      const key = photoDay(m);
       if (!lastMonth || lastMonth.dataset.key !== key) {
-        const count = photoList.filter((x) => monthFmt.format(new Date(x.mtime * 1000)) === key).length;
+        const count = photoList.filter((x) => photoDay(x) === key).length;
         lastMonth = el('section', { class: 'month', 'data-key': key }, el('h2', {}, key, el('span', {}, String(count))), el('div', { class: 'mgrid' }));
         tl.append(lastMonth);
       }
@@ -1170,7 +1284,7 @@
     $('ph-filter').classList.toggle('hidden', t !== 'timeline');
     $('alb-new').classList.toggle('hidden', t !== 'albums');
     $('alb-menu').classList.toggle('hidden', t !== 'album');
-    if (t !== 'album') $('photos-title').textContent = 'Photos & videos';
+    if (t !== 'album') $('photos-title').textContent = 'Photos';
     if (t !== 'map' && mapState) mapState.stop();
   }
   async function loadAlbums() {
@@ -1670,6 +1784,8 @@
     $('trash-empty').classList.toggle('hidden', d.items.length > 0);
     $('trash-items').classList.toggle('hidden', !d.items.length);
     $('btn-empty-trash').classList.toggle('hidden', !d.items.length);
+    $('btn-restore-all').classList.toggle('hidden', !d.items.length);
+    $('btn-restore-all').onclick = () => restoreTrash(d.items.map((t) => t.id));
     $('trash-items').replaceChildren(...d.items.map((t) => {
       const left = Math.max(0, Math.ceil(d.days - (Date.now() / 1000 - t.deletedAt) / 86400));
       const r = el('div', { class: 'row' },
@@ -1709,7 +1825,7 @@
   };
 
   // ---------- settings (theme & accent, saved to the account) ----------
-  const ACCENTS = ['#4f8cff', '#3e63dd', '#8e4ec6', '#d6409f', '#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#a07553'];
+  const ACCENTS = ['#9cc3f5', '#4f8cff', '#3e63dd', '#8e4ec6', '#d6409f', '#e5484d', '#f76b15', '#f5b400', '#30a46c', '#12a594', '#a07553'];
   let prefsTimer;
   function setPref(k, v) {
     const p = { ...window.avTheme.prefs, [k]: v };
@@ -1721,10 +1837,10 @@
   }
   // [value, label, background, surface, line, accent]
   const THEMES = [
-    ['', 'Dark', '#0f1115', '#1e222b', '#2a2f3a', '#4f8cff'],
-    ['light', 'Light', '#f5f6f8', '#ffffff', '#d2d7df', '#4f8cff'],
+    ['', 'Midnight', '#0b111b', '#162031', '#1d293b', '#9cc3f5'],
+    ['light', 'Light', '#f5f6f8', '#ffffff', '#d2d7df', '#2f6fd0'],
     ['system', 'System', '', '', '', ''],
-    ['black', 'Black', '#000000', '#121316', '#1f2126', '#4f8cff'],
+    ['black', 'Black', '#000000', '#121316', '#1f2126', '#9cc3f5'],
     ['nord', 'Nord', '#242933', '#3b4252', '#4c566a', '#88c0d0'],
     ['forest', 'Forest', '#0f1512', '#1b2520', '#314238', '#3ecf8e'],
     ['sepia', 'Sepia', '#f4ecd8', '#fbf6ea', '#d3c39c', '#b0702a'],
@@ -1747,25 +1863,36 @@
       const cur = p[$(seg).dataset.pref] || '';
       $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
     }
-    $('set-wall-f').classList.toggle('hidden', !(window.avTheme.brand && window.avTheme.brand.wallpaper));
     $('set-wall').checked = p.wall !== 'off';
     const cur = (p.accent || ACCENTS[0]).toLowerCase();
     $('set-accent').replaceChildren(...ACCENTS.map((c, i) => {
-      const b = el('button', { type: 'button', class: 'swatch' + (c === cur ? ' on' : ''), title: i ? c : 'Blue (default)',
+      const b = el('button', { type: 'button', class: 'swatch' + (c === cur ? ' on' : ''), title: i ? c : 'The theme\'s own (default)',
         onclick: () => setPref('accent', i ? c : '') });
       b.style.setProperty('--c', c);
       return b;
     }));
   }
-  $('btn-settings').onclick = () => openSettings();
-  async function openSettings() {
-    closeSidebar();
-    renderSettings();
-    renderSecurity();
+  // Settings is a page with tabs. openSettings(tab) goes there, or loads it
+  // again when it is already open.
+  let settingsTab = 'look';
+  function openSettings(tab) {
+    const h = '#/settings/' + (tab || settingsTab);
+    if (location.hash === h) loadSettings(tab || settingsTab);
+    else location.hash = h;
+  }
+  const SETTINGS_LEAD = {
+    look: 'How AeroVault looks for you', files: 'What happens to old, deleted and new files',
+    security: 'Sign-in, passwords and devices', alerts: 'Messages to your phone',
+  };
+  async function loadSettings(want) {
+    settingsTab = pickTab('settings', want, Object.keys(SETTINGS_LEAD));
+    $('settings-lead').textContent = SETTINGS_LEAD[settingsTab];
+    document.title = 'Settings · ' + window.avTheme.name();
     renderAbout();
-    if (!$('settings').open) $('settings').showModal();
-    loadSecurity();
-    loadAlerts();
+    if (settingsTab === 'look') renderSettings();
+    if (settingsTab === 'security') { renderSecurity(); loadSecurity(); }
+    if (settingsTab === 'security' || settingsTab === 'alerts') loadAlerts();
+    if (settingsTab !== 'files') return;
     loadSort();
     try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
   }
@@ -1878,9 +2005,9 @@
 
   // ---------- storage ----------
   const CATS = {
-    videos: ['Videos', '#4f8cff'], photos: ['Photos', '#30a46c'], music: ['Music', '#d6409f'],
-    documents: ['Documents', '#f5b400'], archives: ['Archives', '#f76b15'], other: ['Other', '#8b93a3'],
-    versions: ['File versions', '#12a594'], trash: ['Trash', '#606878'],
+    videos: ['Videos', '#6f97cf', 'film'], photos: ['Photos', '#9cc3f5', 'images'], music: ['Music', '#a99bf0', 'music'],
+    documents: ['Documents', '#7fcfb0', 'file-text'], archives: ['Archives', '#e6d08a', 'archive'], other: ['Other', '#8b98ad', 'files'],
+    versions: ['File versions', '#f0a48a', 'history'], trash: ['Trash', '#5b6a82', 'trash-2'],
   };
   async function loadStorage() {
     document.title = 'Storage · ' + window.avTheme.name();
@@ -1902,8 +2029,8 @@
       return i;
     }));
     $('st-legend').replaceChildren(...parts.map((x) => {
-      const sw = el('span', { class: 'sw' });
-      sw.style.setProperty('--c', CATS[x.key][1]);
+      const sw = el('span', { class: 'f-ic' }, icon(CATS[x.key][2]));
+      sw.style.setProperty('--tint', CATS[x.key][1]);
       const unit = x.key === 'versions' ? 'version' : x.key === 'trash' ? 'item' : 'file';
       return el('div', {}, sw, el('div', { class: 'lbl' }, el('div', {}, CATS[x.key][0]),
         el('div', { class: 'muted small' }, `${x.files.toLocaleString()} ${unit}${x.files === 1 ? '' : 's'}`)),
@@ -1933,7 +2060,7 @@
     }));
     if (!largest.length) $('st-largest').append(el('div', { class: 'muted small' }, 'No files yet.'));
   }
-  $('st-ver-settings').onclick = () => openSettings();
+  $('st-ver-settings').onclick = () => openSettings('files');
   $('st-ver-clear').onclick = async () => {
     const ok = await modal({ title: 'Delete all file versions?', text: 'Every older copy of every file is deleted for good. Your current files are not touched.', ok: 'Delete all', danger: true });
     if (!ok) return;
@@ -2062,7 +2189,7 @@
     clearTimeout(hlTimer);
     let d;
     try { d = await api('GET', '/api/admin/health'); } catch (e) { return; }
-    if (view !== 'admin') return;
+    if (view !== 'admin' || serverTab !== 'overview') return;
     const r = d.report;
     $('hl-model').textContent = r.model || `${r.os}/${r.arch}`;
     $('hl-warn').replaceChildren(...(d.warnings.length ? d.warnings.map((w) => el('div', { class: 'alert ' + w.level }, icon('triangle-alert'), el('span', {}, w.text)))
@@ -2095,15 +2222,15 @@
     tiles.push(hlTile('users', 'Users', String(d.users), '', `${fmtSize(d.usedBytes)} stored in total`));
     $('hl-grid').replaceChildren(...tiles);
     $('hl-foot').textContent = `${r.hostname} · ${r.go} · updates every 5 seconds`;
-    if (!document.hidden) hlTimer = setTimeout(() => { if (view === 'admin') loadHealth(); }, 5000);
+    if (!document.hidden) hlTimer = setTimeout(() => { if (view === 'admin' && serverTab === 'overview') loadHealth(); }, 5000);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'admin') loadHealth(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'admin' && serverTab === 'overview') loadHealth(); });
 
   // ---------- folder colour & icon ----------
   let fsState = null;
   function renderStyleDialog() {
     const { color, icon: ic } = fsState;
-    $('fs-preview').replaceChildren(styledFolder(color, ic));
+    $('fs-preview').replaceChildren(el('span', { class: 'f-ic big' }, folderIcon(color, ic)));
     $('fs-colors').replaceChildren(...FOLDER_COLORS.map((c) => {
       const b = el('button', { type: 'button', class: 'swatch' + (c === color ? ' on' : ''), title: c || 'Default',
         onclick: () => { fsState.color = c; renderStyleDialog(); } }, c ? null : icon('ban'));
@@ -2131,12 +2258,11 @@
 
   // ---------- WebDAV page ----------
   function renderConnect() {
-    document.title = 'WebDAV · ' + window.avTheme.name();
     const url = location.origin + '/dav/';
     $('dav-url').textContent = url;
     $('dav-user').textContent = me ? me.username : '';
     $('dav-2fa-note').classList.toggle('hidden', !(me && me.twoFactor));
-    $('dav-apppw').onclick = $('dav-apppw2').onclick = (e) => { e.preventDefault(); openSettings().then(() => $('sec-apps-text').scrollIntoView({ block: 'center' })); };
+    $('dav-apppw').onclick = $('dav-apppw2').onclick = (e) => { e.preventDefault(); openSettings('security'); };
     const secure = location.protocol === 'https:';
     const httpsURL = meInfo.httpsPort ? `https://${location.hostname}${String(meInfo.httpsPort) === '443' ? '' : ':' + meInfo.httpsPort}/dav/` : '';
     $('dav-win-note').classList.toggle('hidden', secure || !!httpsURL);
@@ -2183,15 +2309,10 @@
 
   // ---------- uploads ----------
   const canPickFolder = 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
-  $('btn-upload').onclick = (e) => {
-    if (!canPickFolder) return pickFiles();
-    menuFrom(e.currentTarget, [
-      { icon: 'files', label: 'Files', run: pickFiles },
-      { icon: 'folder-input', label: 'Folder', run: pickFolder },
-    ]);
-  };
+  // phones can take a picture and upload it in one go (the Android app from 1.2)
+  const canCapture = matchMedia('(pointer: coarse)').matches && (window.AeroVaultApp ? !!window.AeroVaultApp.canCapture : true);
 
-  // While the file window is open or a folder is being read the Upload
+  // While the file window is open or a folder is being read the Add
   // button spins (and can't start a second upload of the same thing).
   let picking = 0;
   function setPicking(on) {
@@ -2199,10 +2320,8 @@
     drawUploadBtn();
   }
   function drawUploadBtn() {
-    const b = $('btn-upload');
     const busy = picking > 0 || scans.size > 0;
-    b.classList.toggle('loading', busy);
-    b.disabled = busy;
+    for (const id of ['btn-add', 'tab-add']) { $(id).classList.toggle('loading', busy); $(id).disabled = busy; }
   }
   const pickFiles = () => pickWithInput($('file-input'), false);
   // Folders: browsers that can open a folder directly (Chrome, Edge) list it
@@ -3156,7 +3275,7 @@
       const r = await fetch('/api/files/content?path=' + q(p), { method: 'PUT', headers: { 'X-AV': '1' }, body });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || r.statusText);
-      loadFiles();
+      showCwd();
       openEditor({ name, path: p, size: body.length, mtime: d.mtime, version: d.version, new: true }, body);
     } catch (e) { toast(e.message, true); }
   }
@@ -3420,15 +3539,10 @@
       node.onclick = () => openIn(list, f);
     };
 
-    // starred: tiles like the file grid
+    // starred: folder cards
     $('home-starred').replaceChildren(...d.starred.map((f) => {
-      const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir, f));
-      if (f.color) thumb.style.setProperty('--tint', f.color);
-      if (!f.isDir) addPreview(thumb, f, f.path);
       const where = parent(f.path) === '/' ? 'My files' : base(parent(f.path));
-      const t = el('div', { class: 'tile' + (f.isDir ? ' dir' : '') },
-        el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
-        thumb, el('div', { class: 'info' }, el('div', { class: 'name', title: f.path }, f.name), el('div', { class: 'meta' }, where)));
+      const t = folderCard(f, f.items == null ? where : itemCount(f.items));
       withMenu(t, f, d.starred);
       return t;
     }));
@@ -3445,7 +3559,7 @@
     }));
 
     // recent files
-    $('home-recent').replaceChildren(...d.recent.map((f) => {
+    const drawRecent = (all) => $('home-recent').replaceChildren(...(all ? d.recent : d.recent.slice(0, 5)).map((f) => {
       const mini = el('div', { class: 'mini' }, iconFor(f.name));
       addPreview(mini, f, f.path);
       const folder = parent(f.path);
@@ -3459,7 +3573,41 @@
       withMenu(r, f, d.recent);
       return r;
     }));
+    drawRecent(false);
+    $('home-recent-all').classList.toggle('hidden', d.recent.length <= 5);
+    $('home-recent-all').onclick = () => { drawRecent(true); $('home-recent-all').classList.add('hidden'); };
     $('home-recent-empty').classList.toggle('hidden', d.recent.length > 0);
+    homeSide(seq);
+  }
+  // the cards beside it: space used, and for admins how the Pi is doing
+  async function homeSide(seq) {
+    const line = (ic, label, value) => el('div', { class: 'hs' }, ic ? icon(ic) : null, el('span', { class: 'grow' }, label), el('span', { class: 'muted' }, value));
+    try {
+      const d = await api('GET', '/api/storage');
+      if (seq !== homeSeq) return;
+      const total = d.quotaBytes || d.diskTotal;
+      $('usage').textContent = fmtSize(d.usedBytes);
+      $('usage-of').textContent = total ? `used of ${fmtSize(total)}` : 'used';
+      usageBar(total ? d.usedBytes / total * 100 : null);
+      const of = (n) => (d.breakdown.categories.find((c) => c.name === n) || { bytes: 0 }).bytes;
+      const media = of('photos') + of('videos');
+      $('usage-parts').replaceChildren(line('', 'Photos', fmtSize(of('photos'))), line('', 'Videos', fmtSize(of('videos'))),
+        line('', 'Everything else', fmtSize(Math.max(0, d.usedBytes - media))));
+    } catch { /* the page works without it */ }
+    if (!me || !me.isAdmin || seq !== homeSeq) return;
+    try {
+      const h = await api('GET', '/api/admin/health');
+      if (seq !== homeSeq) return;
+      const bad = h.warnings.length, lb = h.lastBackup, t = h.report.cpu.tempC;
+      const pi = /raspberry/i.test(h.report.model || '') ? 'Your Pi' : 'Your server';
+      $('home-pi-title').textContent = bad ? `${pi} needs a look` : `${pi} is healthy`;
+      $('home-pi').classList.toggle('warn', bad > 0);
+      $('home-pi-rows').replaceChildren(
+        ...h.warnings.slice(0, 2).map((w) => el('div', { class: 'hs warn' }, icon('triangle-alert'), el('span', { class: 'grow' }, w.text))),
+        line('shield-check', 'Last backup', !lb ? 'None yet' : lb.status === 'failed' ? 'Failed' : fmtDate(lb.startedAt)),
+        t ? line('thermometer', 'Temperature', Math.round(t) + ' °C') : line('clock', 'Running for', fmtDur(h.report.uptimeSystem || h.report.uptimeProcess)));
+      $('home-pi').classList.remove('hidden');
+    } catch { /* ignore */ }
   }
 
   // ---------- update notice (admins) ----------
@@ -3477,7 +3625,7 @@
       el('div', { class: 'upd-head' }, icon('sparkles'),
         el('div', { class: 'grow' }, el('b', {}, 'A new version of AeroVault is out'),
           el('div', { class: 'muted small' }, `${n} change${n > 1 ? 's' : ''} since yours (${u.current} → ${u.latest})`)),
-        compact ? el('a', { class: 'btn small', href: '#/admin' }, 'Details') : null));
+        compact ? el('a', { class: 'btn small', href: '#/server' }, 'Details') : null));
     if (!compact) {
       const list = el('ul', { class: 'upd-list' }, ...u.commits.map((c) => el('li', {}, el('span', {}, c.message), el('span', { class: 'muted small' }, fmtDate(c.date)))));
       if (n > u.commits.length) list.append(el('li', { class: 'muted small' }, `…and ${n - u.commits.length} more`));
@@ -3575,7 +3723,6 @@
     $('sec-end-others').classList.toggle('hidden', !(s.sessions || []).some((x) => !x.current));
   }
   async function endSession(x) {
-    $('settings').close();
     const v = await modal({ title: 'Sign out this device?', text: `${x.device} (${x.ip || 'unknown address'}) is signed out at once.` + (x.app ? ' The app stops backing up photos until you sign in on it again.' : ''), ok: 'Sign out', danger: true });
     if (v) {
       try { await api('DELETE', '/api/me/sessions/' + x.id); toast('Signed out'); } catch (e) { toast(e.message, true); }
@@ -3583,7 +3730,6 @@
     openSettings();
   }
   $('sec-end-others').onclick = async () => {
-    $('settings').close();
     const v = await modal({ title: 'Sign out all other devices?', text: 'Every other browser and phone app is signed out; this one stays signed in. WebDAV apps keep working: delete their app password to stop one. If you think someone knows your password, change it too.', ok: 'Sign out others', danger: true });
     if (v) {
       try { const r = await api('POST', '/api/me/sessions/end-others'); toast(`Signed out ${r.ended} device${r.ended === 1 ? '' : 's'}`); } catch (e) { toast(e.message, true); }
@@ -3592,7 +3738,6 @@
   };
   const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)' };
   async function showHistory() {
-    if ($('settings').open) $('settings').close();
     let s;
     try { s = await api('GET', '/api/me/security'); } catch (e) { return toast(e.message, true); }
     const bad = s.history.filter((e) => !e.ok).length;
@@ -3628,7 +3773,6 @@
 
   let tfSecret = '';
   $('sec-2fa').onclick = async () => {
-    $('settings').close();
     if (security && security.twoFactor) {
       const v = await modal({ title: 'Turn off 2-step login?', text: 'Signing in will only need your password again, and WebDAV apps can use your password again.', fields: [{ id: 'pw', label: 'Your password', type: 'password' }], ok: 'Turn off', danger: true });
       if (!v) return openSettings();
@@ -3639,7 +3783,6 @@
     let d;
     try { d = await api('POST', '/api/me/2fa/setup'); } catch (e) { return toast(e.message, true); }
     tfSecret = d.secret;
-    $('settings').close();
     $('tf-qr').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d.qr);
     $('tf-secret').textContent = d.secret.replace(/(.{4})/g, '$1 ').trim();
     $('tf-link').href = d.uri;
@@ -3666,7 +3809,6 @@
     finally { $('tf-ok').disabled = false; }
   });
   $('sec-recovery').onclick = async () => {
-    $('settings').close();
     const v = await modal({ title: 'New recovery codes', text: 'Your old recovery codes stop working.', fields: [{ id: 'pw', label: 'Your password', type: 'password' }], ok: 'Make new codes' });
     if (!v) return openSettings();
     try { const d = await api('POST', '/api/me/2fa/recovery', { password: v.pw }); await showRecovery(d.recoveryCodes); }
@@ -3674,7 +3816,6 @@
     openSettings();
   };
   $('sec-app-new').onclick = async () => {
-    $('settings').close();
     const v = await modal({ title: 'New app password', text: 'Name it after the app or device that will use it.', fields: [{ id: 'name', label: 'Name', value: '' }], ok: 'Create' });
     if (!v || !v.name.trim()) return openSettings();
     try {
@@ -3684,7 +3825,6 @@
     openSettings();
   };
   async function deleteAppPassword(a) {
-    $('settings').close();
     const v = await modal({ title: 'Delete app password?', text: `${a.name} will be signed out of WebDAV.`, ok: 'Delete', danger: true });
     if (v) {
       try { await api('DELETE', '/api/me/app-passwords/' + a.id); toast('Deleted'); } catch (e) { toast(e.message, true); }
@@ -3790,7 +3930,7 @@
     return el('div', { class: 'row share-row' + (sh.expired || sh.missing ? ' dim' : '') }, ...kids, acts);
   }
   let shareFor = null;
-  async function openShare(p, isDir) {
+  async function openShare(p, isDir, kind) {
     shareFor = { path: p, isDir };
     const d = $('share-dlg');
     $('shd-title').textContent = 'Share “' + base(p) + '”';
@@ -3799,7 +3939,7 @@
     $('shd-max').value = '0';
     $('shd-write').checked = false;
     $('shd-kind').querySelector('[value=request]').disabled = !isDir;
-    $('shd-kind').value = 'link';
+    $('shd-kind').value = kind || 'link';
     shareKind();
     if (!d.open) d.showModal();
     drawShareExisting();
@@ -3824,6 +3964,11 @@
     $('shd-write').closest('label').classList.toggle('hidden', !shareFor || !shareFor.isDir);
   }
   $('shd-kind').onchange = shareKind;
+  $('sh-new').onclick = async () => {
+    const p = await chooseFolder('Share which folder?', '/', 'Share');
+    if (p === '/') return toast('Choose a folder inside My files. To share one file, use its ⋮ menu.', true);
+    if (p) openShare(p, true);
+  };
   $('shd-create').onclick = async () => {
     const k = $('shd-kind').value;
     const exp = $('shd-exp').value ? Math.floor(new Date($('shd-exp').value + 'T23:59:59').getTime() / 1000) : 0;
@@ -3888,21 +4033,6 @@
     try { drawGuard(await api('PUT', '/api/me/guard', { enabled: $('gd-on').checked })); } catch (e) { toast(e.message, true); }
   };
 
-  // ---------- phone app ----------
-  // Inside the Android app, window.AeroVaultApp opens the native screens; in
-  // Android browsers, offer the app.
-  const app = window.AeroVaultApp;
-  if (app) {
-    $('nav-backup').classList.remove('hidden');
-    $('nav-backup').onclick = (e) => { e.preventDefault(); closeSidebar(); app.openBackup(); };
-    if (app.openOffline) {
-      $('nav-offline').classList.remove('hidden');
-      $('nav-offline').onclick = (e) => { e.preventDefault(); closeSidebar(); app.openOffline(); };
-    }
-  } else if (/Android/.test(navigator.userAgent)) {
-    $('nav-app').classList.remove('hidden');
-  }
-
   // ---------- boot ----------
   // ---------- folder picker (for rules and anything else that asks for a folder) ----------
   function chooseFolder(title, start, okLabel) {
@@ -3945,7 +4075,8 @@
       return a;
     }));
     nav.classList.toggle('hidden', !tags.length);
-    show(view);
+    markNav(view);
+    if (view === 'files') renderFiles();
   }
 
   // The Tags… dialog: tick the tags the items should have, or make a new one.
@@ -4012,7 +4143,7 @@
     if (!tags.length) await loadTags();
     const t = tagById(id);
     if (!t) { location.hash = '#/home'; return; }
-    $('tag-title').replaceChildren(tagChip(t));
+    $('tag-title').textContent = t.name;
     document.title = t.name + ' · ' + window.avTheme.name();
     let d;
     try { d = await api('GET', `/api/tags/${id}/items`); } catch (e) { return toast(e.message, true); }
@@ -4027,19 +4158,24 @@
       { icon: 'tag', label: 'Tags…', run: () => openTags([f.path]) },
       { icon: 'x', label: 'Remove this tag', run: async () => { await api('POST', `/api/tags/${id}/items`, { paths: [f.path], on: false }).catch((e) => toast(e.message, true)); loadTags(); loadTagView(id); } },
     ];
-    $('tag-items').replaceChildren(...d.items.map((f) => {
-      const thumb = el('div', { class: 'thumb' }, iconFor(f.name, f.isDir, f));
-      if (f.color) thumb.style.setProperty('--tint', f.color);
-      if (!f.isDir) addPreview(thumb, f, f.path);
-      const where = parent(f.path) === '/' ? 'My files' : base(parent(f.path));
-      const n = el('div', { class: 'tile' + (f.isDir ? ' dir' : '') },
-        el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
-        thumb, el('div', { class: 'info' }, el('div', { class: 'name', title: f.path }, f.name), el('div', { class: 'meta' }, where), tagChips(f.tags)));
+    const wire = (n, f) => {
       n.onclick = () => openIt(f);
       n.oncontextmenu = (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, menu(f)); };
       n.querySelector('.more').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right - 200, r.bottom + 4, menu(f)); };
       return n;
-    }));
+    };
+    const where = (f) => (parent(f.path) === '/' ? 'My files' : base(parent(f.path)));
+    const dirs = d.items.filter((f) => f.isDir);
+    const many = (n, w) => n && `${n} ${w}${n === 1 ? '' : 's'}`;
+    $('tag-lead').textContent = d.items.length ? 'Tag on ' + [many(dirs.length, 'folder'), many(files.length, 'file')].filter(Boolean).join(' and ') : 'Tag';
+    $('tag-items').replaceChildren(
+      ...(dirs.length ? [el('h2', {}, 'Folders'), el('div', { class: 'folders' }, ...dirs.map((f) => wire(folderCard(f, f.items == null ? where(f) : itemCount(f.items)), f)))] : []),
+      ...(files.length ? [el('h2', {}, 'Files'), el('div', { class: 'grid' }, ...files.map((f) => {
+        const thumb = el('div', { class: 'thumb' }, iconFor(f.name));
+        addPreview(thumb, f, f.path);
+        return wire(el('div', { class: 'tile' }, el('button', { class: 'icon-btn more', title: 'More' }, icon('ellipsis-vertical')),
+          thumb, el('div', { class: 'info' }, el('div', { class: 'name', title: f.path }, f.name), el('div', { class: 'meta' }, where(f)), tagChips(f.tags))), f);
+      }))] : []));
     $('tag-empty').classList.toggle('hidden', d.items.length > 0);
   }
   $('tag-edit').onclick = async () => {
@@ -4070,8 +4206,9 @@
     if (document.activeElement !== $('br-name')) $('br-name').value = b.name || '';
     for (const [k, on] of [['logo', b.logo], ['wall', b.wallpaper]]) {
       const box = $('br-' + k);
-      box.textContent = on ? '' : 'None';
-      if (on) box.style.backgroundImage = `url("/branding/${k}?v=${+b.updated || 0}")`;
+      box.textContent = on || k === 'wall' ? '' : 'None';
+      if (k === 'wall' && !on) box.style.backgroundImage = 'url("/assets/wall.jpg")';
+      else if (on) box.style.backgroundImage = `url("/branding/${k}?v=${+b.updated || 0}")`;
       else box.style.removeProperty('background-image');
       $(`br-${k}-rm`).classList.toggle('hidden', !on);
     }

@@ -150,7 +150,9 @@ func (s *Server) handleTagItems(w http.ResponseWriter, r *http.Request) {
 			it.Starred = true
 			it.Color, it.Icon = st.Color, st.Icon
 		}
-		if !fi.IsDir() {
+		if fi.IsDir() {
+			it.Items = s.Files.CountItems(abs, fi)
+		} else {
 			it.Size, it.Kind = fi.Size(), thumbs.Kind(it.Name)
 		}
 		live = append(live, p)

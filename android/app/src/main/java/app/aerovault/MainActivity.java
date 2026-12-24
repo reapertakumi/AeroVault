@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,17 +27,22 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
+import java.io.File;
 import java.security.cert.X509Certificate;
 
 /** AeroVault's web app in a web view, plus what only an app can do. */
 public class MainActivity extends Activity {
     private static final int PICK_FILES = 1;
+    private static final int TAKE_PHOTO = 2;
 
     private WebView web;
     private LinearLayout offline;
     private TextView offlineText;
     private ValueCallback<Uri[]> fileCallback;
     private String loaded = "";
+    private File photo; // being taken with the camera, for an upload
 
     @Override
     protected void onCreate(Bundle b) {
@@ -154,6 +160,7 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = cb;
+                if (params.isCaptureEnabled() && takePhoto()) return true;
                 Intent i = params.createIntent();
                 if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
@@ -174,6 +181,30 @@ public class MainActivity extends Activity {
             Downloads.start(getApplicationContext(), url, disposition, mime);
             Toast.makeText(this, "Downloading…", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    /** Opens the camera app; the picture goes to the page like a picked file. */
+    private boolean takePhoto() {
+        File dir = new File(getCacheDir(), "camera");
+        File[] old = dir.listFiles();
+        if (old != null) {
+            for (File f : old) { // uploaded long ago
+                if (System.currentTimeMillis() - f.lastModified() > 24L * 3600 * 1000) f.delete();
+            }
+        }
+        if (!dir.isDirectory() && !dir.mkdirs()) return false;
+        photo = new File(dir, "Photo " + new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(new java.util.Date()) + ".jpg");
+        Uri out = FileProvider.getUriForFile(this, getPackageName() + ".files", photo);
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(MediaStore.EXTRA_OUTPUT, out)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(android.content.ClipData.newRawUri("", out));
+        try {
+            startActivityForResult(i, TAKE_PHOTO);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false; // no camera app: pick a file instead
+        }
     }
 
     static boolean sameOrigin(Uri a, Uri b) {
@@ -201,6 +232,11 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < n; i++) picked[i] = data.getClipData().getItemAt(i).getUri();
             }
             fileCallback.onReceiveValue(picked);
+            fileCallback = null;
+        }
+        if (req == TAKE_PHOTO && fileCallback != null) {
+            boolean ok = res == RESULT_OK && photo != null && photo.length() > 0;
+            fileCallback.onReceiveValue(ok ? new Uri[]{FileProvider.getUriForFile(this, getPackageName() + ".files", photo)} : null);
             fileCallback = null;
         }
     }
@@ -240,6 +276,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void changeServer() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, SetupActivity.class)));
+        }
+
+        /** Add → Take a photo works in this app. */
+        @JavascriptInterface
+        public boolean canCapture() {
+            return true;
         }
 
         @JavascriptInterface

@@ -35,6 +35,8 @@ type Service struct {
 	usageMu sync.Mutex
 	usage   map[int64]usageEntry
 
+	counts counter
+
 	// Set by NewTrash and NewVersions. Both count toward a user's usage, and
 	// versions keep the old content of files that are replaced.
 	trash    *Trash
@@ -55,7 +57,8 @@ type Entry struct {
 	Icon     string  `json:"icon,omitempty"`     // folders: chosen icon
 	Versions int     `json:"versions,omitempty"` // files: older versions kept
 	Starred  bool    `json:"starred,omitempty"`
-	Tags     []int64 `json:"tags,omitempty"` // the user's tags on it
+	Items    *int    `json:"items,omitempty"` // folders: how many things are in it
+	Tags     []int64 `json:"tags,omitempty"`  // the user's tags on it
 }
 
 func New(dataDir string) (*Service, error) {
@@ -133,6 +136,7 @@ func (s *Service) List(root, rel string) ([]Entry, error) {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(des))
+	start := time.Now()
 	for _, d := range des {
 		fi, err := d.Info()
 		if err != nil {
@@ -141,6 +145,8 @@ func (s *Service) List(root, rel string) ([]Entry, error) {
 		e := Entry{Name: d.Name(), IsDir: d.IsDir(), ModTime: fi.ModTime().Unix()}
 		if !e.IsDir {
 			e.Size = fi.Size()
+		} else if time.Since(start) < countBudget {
+			e.Items = s.CountItems(filepath.Join(abs, d.Name()), fi)
 		}
 		out = append(out, e)
 	}

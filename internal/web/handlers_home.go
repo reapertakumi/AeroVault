@@ -21,6 +21,7 @@ type homeItem struct {
 	Color   string `json:"color,omitempty"`
 	Icon    string `json:"icon,omitempty"`
 	Starred bool   `json:"starred,omitempty"`
+	Items   *int   `json:"items,omitempty"` // folders: how many things are in it
 }
 
 // newest keeps the n entries with the largest added time.
@@ -80,6 +81,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		it := homeItem{found: found{Path: p, Name: path.Base(p), IsDir: fi.IsDir(), MTime: fi.ModTime().Unix()}, Starred: true}
 		if fi.IsDir() {
 			it.Color, it.Icon = st.Color, st.Icon
+			it.Items = s.Files.CountItems(abs, fi)
 		} else {
 			it.Size, it.Kind = fi.Size(), thumbs.Kind(it.Name)
 		}

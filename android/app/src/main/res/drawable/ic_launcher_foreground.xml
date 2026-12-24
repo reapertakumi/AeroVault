@@ -11,7 +11,7 @@
         android:translateX="22"
         android:translateY="24">
         <path
-            android:fillColor="#4F8CFF"
+            android:fillColor="#9CC3F5"
             android:pathData="M9,22a5,5 0,0 1,0.6,-9.97A7,7 0,0 1,23 13a4.5,4.5 0,0 1,0 9z" />
     </group>
 </vector>

@@ -23,8 +23,8 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Storage page**: what is using your space by type (photos, videos, music, documents, archives), versions, trash, the largest files, disk space, and a duplicate finder
 - **Server health** (admin): CPU, Pi temperature and throttling/under-voltage, memory against the container limit, disks, uptime and backup status, with plain-language warnings
 - **HTTPS out of the box** next to HTTP, with a self-signed certificate you can download and trust once (so Windows WebDAV works without registry changes), or your own certificate
-- **Settings**: eight themes (Dark, Light, System, Black, Nord, Forest, Sepia, High contrast), an accent colour, compact or roomy spacing, text size and corner style, saved to your account; each folder remembers grid or list and its sort order
-- **Your own name, logo and wallpaper** (Admin → Name, logo and wallpaper) on the sign-in page, in the menu and on Home
+- **Settings**: eight themes (Midnight, Light, System, Black, Nord, Forest, Sepia, High contrast), an accent colour, compact or roomy spacing, text size and corner style, saved to your account; each folder remembers grid or list and its sort order
+- **Your own name, logo and wallpaper** (Server → Name and look) on the sign-in page, in the menu and at the top of every page
 - **Tags** on files and folders, with a page per tag in the sidebar, and **auto-sort** rules (off until you turn them on in Settings) that move new files where they belong, like PDFs from Downloads into Documents/<year>
 - **Folder colours and icons**: give any folder a colour and an icon (Color & icon… in its menu); they follow the folder when it is moved or renamed
 - Multi-user: the first account is admin, the admin creates the others, optional per-user quotas
@@ -33,7 +33,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Access from outside** safely with Tailscale or Cloudflare Tunnel (ready-made in `docker-compose.yml`), and a built-in check with speed test to confirm it works from your phone
 - About 15 MB image, about 20–30 MB RAM idle
 
-Every push to GitHub is tested. Images for `linux/arm64` are published to `ghcr.io/reapertakumi/aerovault` as `:latest` (from `main`) and `:experimental` (from the `experimental` branch), plus `:X.Y.Z` for `vX.Y.Z` tags. To try experimental builds, use `image: ghcr.io/reapertakumi/aerovault:experimental` in `docker-compose.yml`.
+Every push to GitHub is tested. Images for `linux/arm64` are published to `ghcr.io/reapertakumi/aerovault` as `:latest` (from `main`) and `:experimental` (from the `experimental` branch), plus `:X.Y.Z` for `vX.Y.Z` tags. To try experimental builds, use `image: ghcr.io/reapertakumi/aerovault:experimental` in `docker-compose.yml`. The matching Android app is on the [android-experimental](https://github.com/reapertakumi/AeroVault/releases/tag/android-experimental) release.
 
 ## Why Go + SQLite
 
@@ -115,21 +115,21 @@ Two ready-made options in `docker-compose.yml`, both without opening anything on
 
 Cloudflare limits each request to 100 MB. The web app uploads in 16 MB pieces, so that works, but WebDAV copies of bigger files fail through Cloudflare: use Tailscale or your home network for those.
 
-**Test it.** Admin → *Access from outside* → **Run check**. Do it on your phone with Wi-Fi off, through your Tailscale or Cloudflare address. It shows how you are connected, whether the connection is encrypted with a trusted certificate, whether AeroVault sees your real address (so wrong-password lockouts hit only you), whether the sign-in cookie is secure, and warns if you reached it through a forwarded router port or Tailscale Funnel. It also measures response time, download and upload speed from where you are.
+**Test it.** Server → *Outside access* → **Run check**. Do it on your phone with Wi-Fi off, through your Tailscale or Cloudflare address. It shows how you are connected, whether the connection is encrypted with a trusted certificate, whether AeroVault sees your real address (so wrong-password lockouts hit only you), whether the sign-in cookie is secure, and warns if you reached it through a forwarded router port or Tailscale Funnel. It also measures response time, download and upload speed from where you are.
 
 ## 2-step login
 
-Settings → **2-step login** → *Turn on*. Scan the QR code with an authenticator app, type the 6-digit code and your password. You get 10 recovery codes: save them (Copy or *Save as file*). Each one lets you in once if you lose your phone. Turning it on signs you out on every other device.
+Settings → Security → **2-step login** → *Turn on*. Scan the QR code with an authenticator app, type the 6-digit code and your password. You get 10 recovery codes: save them (Copy or *Save as file*). Each one lets you in once if you lose your phone. Turning it on signs you out on every other device.
 
-From then on WebDAV no longer takes your account password (it can't ask for a code), only **app passwords**: Settings → *App passwords* → *Create app password*, one per app or computer, so you can take one back without changing your password. They work with 2-step login off too.
+From then on WebDAV no longer takes your account password (it can't ask for a code), only **app passwords**: Settings → Security → *App passwords* → *Create app password*, one per app or computer, so you can take one back without changing your password. They work with 2-step login off too.
 
-Lost your phone *and* the recovery codes? An admin can turn it off for you: Admin → Users → fingerprint button.
+Lost your phone *and* the recovery codes? An admin can turn it off for you: Server → Users → fingerprint button.
 
 ## Updates
 
 AeroVault has version numbers (1.0.0, 1.1.0, …); what changed in each is in [CHANGELOG.md](CHANGELOG.md) and on the [Releases](https://github.com/reapertakumi/AeroVault/releases) page. Your version is at the bottom of *Settings*. `:latest` follows `main`; to stay on a version, use `image: ghcr.io/reapertakumi/aerovault:1.0.0` in `docker-compose.yml`.
 
-Admins see a notice on the Home screen and in Admin → *Updates* when a newer AeroVault is out, with what changed. To update, on the Pi in the AeroVault folder:
+Admins see a notice on the Home screen and in Server → *Overview* when a newer AeroVault is out, with what changed. To update, on the Pi in the AeroVault folder:
 
 ```sh
 docker compose pull && docker compose up -d
@@ -148,7 +148,7 @@ Download **[AeroVault.apk](https://github.com/reapertakumi/AeroVault/releases/do
 - **Share → AeroVault**: in any app (Gallery, Files, WhatsApp, a browser) choose *Share → AeroVault*, pick the folder (`/From phone` at first) and the files go up, now or as soon as AeroVault can be reached. Shared text is saved as a `.txt` file.
 - **Keep on this phone**: in a file's menu, *Keep on this phone* downloads it so it opens without a connection (menu → *On this phone*, or the button on the "can't reach" screen). Kept files are updated when they change on AeroVault.
 - **Updates**: the app checks once a day and tells you when a new version is out; *Settings* shows the app's version and *Check for app update*.
-- The app shows up under *Settings → Devices*; signing it out there stops its backup until you sign in again.
+- The app shows up under *Settings → Security → Devices*; signing it out there stops its backup until you sign in again.
 
 Numbered versions are on the [Releases](https://github.com/reapertakumi/AeroVault/releases) page with their changes. The link above is always the newest build from `main`. Every version is signed with the same key, so updates install over the old app. (If you installed a test build from before 1.0, uninstall it once first: it was signed with a different key.)
 
@@ -158,8 +158,8 @@ URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your
 
 - **rclone:** `rclone config` → type `webdav`, vendor `other`, url as above
 - **macOS Finder:** Go → Connect to Server → the URL
-- **Windows drive (easiest):** on the WebDAV page pick a letter and a connection (automatic, HTTPS or HTTP), download the set-up file and double-click it. It mounts AeroVault with rclone, and starts it again if it stops. If the drive no longer connects, download the file again and run it; it replaces the old drive. Its log is `%LOCALAPPDATA%\AeroVault\drive.log`
-- **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate on the WebDAV page (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
+- **Windows drive (easiest):** under Server → Connect apps pick a letter and a connection (automatic, HTTPS or HTTP), download the set-up file and double-click it. It mounts AeroVault with rclone, and starts it again if it stops. If the drive no longer connects, download the file again and run it; it replaces the old drive. Its log is `%LOCALAPPDATA%\AeroVault\drive.log`
+- **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate under Server → Connect apps (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
 - **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
 
 ## HTTPS
@@ -187,7 +187,7 @@ Restoring a version keeps the current file as a new version, so it can be undone
 
 **Storage** shows a breakdown of your files by type, versions and trash, your 10 largest files and how full the disk is. **Find duplicates** compares files of the same size by content (SHA-256) and lets you move extra copies to the trash.
 
-**Admin → Server health** reads `/proc`, `/sys` and the container's cgroup, so it needs no extra tools or privileges. It refreshes every 5 seconds while open and warns about full disks, temperatures of 70 °C and above, current or past throttling and under-voltage (use the official 27 W supply), memory close to the container limit, and failed or missing backups.
+**Server → Overview** reads `/proc`, `/sys` and the container's cgroup, so it needs no extra tools or privileges. It refreshes every 5 seconds while open and warns about full disks, temperatures of 70 °C and above, current or past throttling and under-voltage (use the official 27 W supply), memory close to the container limit, and failed or missing backups.
 
 ## Thumbnails
 
@@ -214,12 +214,12 @@ files/<userID>/...   full copy of every user's files
 Files that haven't changed since the previous snapshot are **hard links**, so each snapshot looks like a full copy but only stores what changed. Deleting old snapshots never breaks newer ones. Point `./backups` at a USB drive formatted ext4 for real safety (exFAT works, but without hard links every snapshot is a full copy).
 
 - **Scheduled:** daily at `AV_BACKUP_TIME`, keeping the last `AV_BACKUP_KEEP` (older snapshots and unfinished ones left by a power cut are deleted)
-- **Manual:** Admin → Backups → *Backup now*. Any snapshot can be downloaded as `.tar.zst`.
+- **Manual:** Server → Backups → *Backup now*. Any snapshot can be downloaded as `.tar.zst`.
 - **Remote (off-site):** put an `rclone.conf` with a remote called `remote` into `./rclone/`, then run `docker compose --profile remote up -d`. Every 6 hours the newest snapshot is mirrored to `remote:aerovault-backups/current`. Files changed or deleted since the last sync are kept under `history/`; history older than `HISTORY_DAYS` (default 30, set in `docker-compose.yml`) is deleted automatically.
 
 ### Encrypted off-site copy
 
-Admin → *Off-site copy*: give an S3-compatible bucket (Backblaze B2, Wasabi, Cloudflare R2, AWS, MinIO...) and a passphrase. After each backup the snapshot is copied there, **encrypted on the Pi** (XChaCha20-Poly1305, key derived from the passphrase with Argon2id), so the storage provider cannot read your files or their names. Only files that changed are sent. Keep the passphrase somewhere safe: without it the copy cannot be read.
+Server → Backups → *Off-site copy*: give an S3-compatible bucket (Backblaze B2, Wasabi, Cloudflare R2, AWS, MinIO...) and a passphrase. After each backup the snapshot is copied there, **encrypted on the Pi** (XChaCha20-Poly1305, key derived from the passphrase with Argon2id), so the storage provider cannot read your files or their names. Only files that changed are sent. Keep the passphrase somewhere safe: without it the copy cannot be read.
 
 To restore on a new Pi (the old database is gone, so give the settings as variables):
 
@@ -239,7 +239,7 @@ A backup that was never restored is not known to work, so after every backup Aer
 - every account that has files must have them in the snapshot;
 - files are read back from the snapshot: everything new in this snapshot first, then a random sample of older files (about 2 GB per check); files that haven't changed since are compared with your live files byte for byte (SHA-256).
 
-The result shows under Admin → Backups (*Verified* or *Problem*), and a failed check is a red warning in Server health. Each snapshot also has a shield button for a quick check or a **full check** that reads every file.
+The result shows under Server → Backups (*Verified* or *Problem*), and a failed check is a red warning in Server health. Each snapshot also has a shield button for a quick check or a **full check** that reads every file.
 
 ### Restore
 
@@ -272,7 +272,7 @@ Open the web page again and it asks you to create the admin account, like the fi
 
 ## Migrating from OxiCloud
 
-1. Create the same users in AeroVault (Admin → Users). Note each user's id from `data/files/` (the first admin is `1`).
+1. Create the same users in AeroVault (Server → Users). Note each user's id from `data/files/` (the first admin is `1`).
 2. Copy the files into the user's folder, e.g. `sudo cp -a /path/to/oxicloud/storage/<user>/. data/files/1/`, then run `sudo chown -R 1000:1000 data`.
    You can also upload everything over WebDAV with `rclone copy`.
 3. Stop OxiCloud and its PostgreSQL container once you've checked everything is there.

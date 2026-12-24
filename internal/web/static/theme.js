@@ -21,8 +21,12 @@
     r.classList.toggle('no-wall', p.wall === 'off');
     if (/^#[0-9a-fA-F]{6}$/.test(p.accent || '')) r.style.setProperty('--accent', p.accent);
     else r.style.removeProperty('--accent');
+    // dark letters on a light accent, white ones on a deep accent
+    var a = getComputedStyle(r).getPropertyValue('--accent').trim().match(/^#(..)(..)(..)$/);
+    var lum = a ? [1, 2, 3].reduce(function (n, i) { return n + Math.pow(parseInt(a[i], 16) / 255, 2.2) * [0, .2126, .7152, .0722][i]; }, 0) : 1;
+    r.style.setProperty('--on-accent', lum > .3 ? '#0b1626' : '#fff');
     var m = document.querySelector('meta[name=theme-color]');
-    if (m) m.content = getComputedStyle(r).getPropertyValue('--bg').trim() || (light ? '#f5f6f8' : '#0f1115');
+    if (m) m.content = getComputedStyle(r).getPropertyValue('--bg').trim() || (light ? '#f5f6f8' : '#0b111b');
   }
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
@@ -34,8 +38,8 @@
   var brand = load('av.brand');
   function wall(b) {
     if (b.wallpaper) r.style.setProperty('--wall', 'url("/branding/wall?v=' + (+b.updated || 0) + '")');
-    else r.style.removeProperty('--wall');
-    r.classList.toggle('has-wall', !!b.wallpaper);
+    else r.style.removeProperty('--wall'); // app.css has the mountain
+    r.classList.toggle('own-wall', !!b.wallpaper);
   }
   function brandDOM(b) {
     var name = b.name || '';

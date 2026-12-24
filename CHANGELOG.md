@@ -7,6 +7,10 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 ## [Unreleased]
 
 ### Pi server and web app
+- **New look**: a midnight theme with a picture at the top of every page (yours, or the mountain that comes with it), folders as slim cards that say how many items they hold, and one set of line icons. Hide the picture in Settings → Appearance
+- **Shorter menu**: Home, Files, Photos and Shared first, then your tags, then Activity, Trash, Storage and Server. *Server* holds health, WebDAV (*Connect apps*), users, backups, outside access, and name and look, each on its own tab. Settings is a page with tabs now
+- **One Add button** for new folders, notes, uploads and file requests. **Home** shows the space you use and, for admins, how the Pi is doing. New *Restore all* in the trash and *New share* on Shared
+- **On phones**: a bar at the bottom with Home, Files, Add, Photos and More; menus open from the bottom, and *Take a photo* uploads a picture straight from the camera
 - **More styles**: eight themes (Dark, Light, System, Black for OLED screens, Nord, Forest, Sepia, High contrast), compact or roomy spacing, small or large text, square or round corners. Each folder remembers grid or list and its sort order
 - **Your own name, logo and wallpaper** (Admin): shown in the menu, the browser tab, the sign-in page and on Home
 - **Old backups are cleaned up everywhere**: unfinished snapshots left by a crash or power cut are deleted, and the optional rclone copy now deletes `history/` folders older than `HISTORY_DAYS` (30 days) instead of growing forever
@@ -34,6 +38,7 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - On phones, the ⋮ button of each file in a list is next to the file again (it could end up in a corner of the page)
 
 ### Android app
+- **New colours** to match the web app, and *Add → Take a photo*
 - **Choose which photo folders to back up** (Camera, Screenshots, WhatsApp, Downloads...), not only the camera. Other folders go to `Camera/<folder>/<year>/<month>`
 - **Back up any folder of the phone** (Documents, Download...) picked with Android's folder picker; its files go to `Phone/<folder>`, and a file you change is uploaded again
 - **Home-screen widget** with the backup status and a *Back up now* button

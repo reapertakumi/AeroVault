@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0b111b">
 <title>AeroVault</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
@@ -11,85 +11,93 @@
 </head>
 <body>
 <div class="shell">
-  <!-- Sidebar -->
+  <!-- Sidebar (on phones the bar at the bottom takes its place) -->
   <aside id="sidebar">
-    <div class="brand" data-brand><span>Aero<b>Vault</b></span></div>
-    <nav id="nav">
-      <a href="#/home" data-view="home"><svg class="ic"><use href="/assets/icons.svg#i-house"/></svg>Home</a>
-      <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>My files</a>
-      <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos &amp; videos</a>
-      <a href="#/shared" data-view="shared"><svg class="ic"><use href="/assets/icons.svg#i-share-2"/></svg>Shared</a>
-      <a href="#/connect" data-view="connect"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>WebDAV</a>
-      <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
-      <a href="#/activity" data-view="activity"><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Activity</a>
-      <a href="#/storage" data-view="storage"><svg class="ic"><use href="/assets/icons.svg#i-chart-pie"/></svg>Storage</a>
-      <a href="#/admin" data-view="admin" id="nav-admin" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Admin<span class="count new hidden" id="admin-badge">new</span></a>
-      <a href="#" id="nav-backup" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Phone backup</a>
-      <a href="#" id="nav-offline" class="hidden"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>On this phone</a>
-      <a href="https://github.com/reapertakumi/AeroVault/releases/download/android/AeroVault.apk" id="nav-app" class="hidden" rel="noopener"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Get the Android app</a>
-    </nav>
-    <nav id="nav-tags" class="hidden"></nav>
-    <div class="side-foot">
-      <a class="storage" href="#/storage" title="Storage details">
-        <div class="storage-row"><svg class="ic"><use href="/assets/icons.svg#i-cloud"/></svg><span>Storage</span></div>
-        <div class="meter"><i id="usage-bar"></i></div>
-        <div class="muted small" id="usage"></div>
-      </a>
-      <div class="me">
-        <div class="avatar" id="avatar"></div>
-        <div class="me-name"><div id="whoami"></div><div class="muted small" id="role"></div></div>
-        <button class="icon-btn" id="btn-settings" title="Settings"><svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg></button>
-        <button class="icon-btn" id="btn-logout" title="Sign out"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg></button>
-      </div>
+    <div class="brand" data-brand><svg class="brand-mark" viewBox="4 5 24 17" aria-hidden="true"><path d="M9 22a5 5 0 0 1 .6-9.97A7 7 0 0 1 23 13a4.5 4.5 0 0 1 0 9z" fill="currentColor"/></svg><span>AeroVault</span></div>
+    <div class="side-scroll">
+      <nav class="nav" aria-label="Files">
+        <a href="#/home" data-view="home"><svg class="ic"><use href="/assets/icons.svg#i-house"/></svg>Home</a>
+        <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Files</a>
+        <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos</a>
+        <a href="#/shared" data-view="shared"><svg class="ic"><use href="/assets/icons.svg#i-share-2"/></svg>Shared</a>
+      </nav>
+      <nav class="nav hidden" id="nav-tags" aria-label="Tags"></nav>
+      <nav class="nav" aria-label="Manage">
+        <div class="nav-sub">Manage</div>
+        <a href="#/activity" data-view="activity"><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Activity</a>
+        <a href="#/trash" data-view="trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash<span class="count hidden" id="trash-count"></span></a>
+        <a href="#/storage" data-view="storage"><svg class="ic"><use href="/assets/icons.svg#i-chart-pie"/></svg>Storage</a>
+        <a href="#/server" data-view="admin"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg>Server<span class="count new hidden" id="admin-badge">new</span></a>
+      </nav>
     </div>
+    <a class="me" href="#/settings" id="btn-settings" data-view="settings" title="Settings">
+      <span class="avatar" id="avatar"></span>
+      <span class="me-name"><span id="whoami"></span><span class="muted small" id="role"></span></span>
+      <svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg>
+    </a>
   </aside>
-  <div id="scrim" class="hidden"></div>
 
   <div class="main">
     <!-- Top bar -->
     <header class="topbar">
-      <button class="icon-btn mobile-only" id="btn-menu" title="Menu"><svg class="ic"><use href="/assets/icons.svg#i-menu"/></svg></button>
       <label class="search">
         <svg class="ic"><use href="/assets/icons.svg#i-search"/></svg>
-        <input id="search" type="search" placeholder="Search all your files" autocomplete="off">
+        <input id="search" type="search" placeholder="Search files, photos and text inside them" autocomplete="off">
         <button type="button" class="sf-open" id="sf-open" title="Search with filters"><svg class="ic"><use href="/assets/icons.svg#i-sliders-horizontal"/></svg></button>
       </label>
       <div class="spacer"></div>
-      <button class="btn" id="btn-mkdir" title="New folder, text file or note"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg><span class="hide-sm">New</span></button>
-      <button class="btn primary" id="btn-upload" title="Upload"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg><span class="hide-sm">Upload</span></button>
+      <button class="btn primary" id="btn-add" title="New folder, note or upload"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add</button>
       <input type="file" id="file-input" multiple class="hidden">
       <input type="file" id="folder-input" webkitdirectory multiple class="hidden">
+      <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
     </header>
 
     <main id="content">
       <!-- Home -->
       <section id="view-home" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted" id="home-date"></div><h1 id="home-hello">Home</h1></div></div>
+        <div class="headrow"><div><h1 id="home-hello">Home</h1><div class="lead" id="home-date"></div></div></div>
         <div id="home-alerts"></div>
-        <div class="home-sec">
-          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-star"/></svg>Starred</h2></div>
-          <div class="grid" id="home-starred"></div>
-          <p class="muted small hidden" id="home-starred-empty">Star the files and folders you use most (⋮ → Star) and they show up here.</p>
-        </div>
-        <div class="home-sec" id="home-media-sec">
-          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Recently added photos &amp; videos</h2><div class="spacer"></div><a class="link" href="#/photos">See all</a></div>
-          <div class="strip" id="home-media"></div>
-        </div>
-        <div class="home-sec">
-          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-clock"/></svg>Recent files</h2></div>
-          <div class="list search" id="home-recent"></div>
-          <p class="muted small hidden" id="home-recent-empty">Files you add or change show up here.</p>
+        <div class="home-cols">
+          <div class="home-main">
+            <div class="home-sec">
+              <div class="home-head"><h2>Starred</h2></div>
+              <div class="folders" id="home-starred"></div>
+              <p class="muted small hidden" id="home-starred-empty">Star the files and folders you use most (⋮ → Star) and they show up here.</p>
+            </div>
+            <div class="home-sec">
+              <div class="home-head"><h2>Recent files</h2><div class="spacer"></div><button class="link hidden" id="home-recent-all">Show more</button></div>
+              <div class="list search" id="home-recent"></div>
+              <p class="muted small hidden" id="home-recent-empty">Files you add or change show up here.</p>
+            </div>
+            <div class="home-sec" id="home-media-sec">
+              <div class="home-head"><h2>New photos</h2><div class="spacer"></div><a class="link" href="#/photos">Open Photos</a></div>
+              <div class="strip" id="home-media"></div>
+            </div>
+          </div>
+          <aside class="home-side">
+            <a class="card" href="#/storage">
+              <h2>Storage</h2>
+              <div class="big" id="usage"></div>
+              <div class="muted small" id="usage-of"></div>
+              <div class="meter"><i id="usage-bar"></i></div>
+              <div id="usage-parts"></div>
+            </a>
+            <a class="card hidden" href="#/server" id="home-pi">
+              <h2 id="home-pi-title"></h2>
+              <div id="home-pi-rows"></div>
+            </a>
+          </aside>
         </div>
       </section>
 
       <section id="view-tags" class="view hidden">
         <div class="headrow">
-          <div><div class="crumbs muted">Tag</div><h1 id="tag-title">Tag</h1></div>
+          <div><h1 id="tag-title">Tag</h1><div class="lead" id="tag-lead"></div></div>
           <div class="spacer"></div>
           <button class="btn" id="tag-edit"><svg class="ic"><use href="/assets/icons.svg#i-pencil"/></svg>Rename or recolour</button>
           <button class="btn" id="tag-del"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete tag</button>
         </div>
-        <div class="grid" id="tag-items"></div>
+        <div class="sections" id="tag-items"></div>
         <p class="muted hidden" id="tag-empty">Nothing has this tag yet. Choose <b>Tags…</b> in the menu of a file or folder to add it.</p>
       </section>
 
@@ -99,6 +107,7 @@
           <div>
             <nav class="crumbs" id="crumbs"></nav>
             <h1 id="folder-title">My files</h1>
+            <div class="lead" id="folder-count"></div>
           </div>
           <div class="spacer"></div>
           <div class="seg" id="sort-seg" title="Sort">
@@ -115,7 +124,7 @@
             <button id="view-list" title="List"><svg class="ic"><use href="/assets/icons.svg#i-list"/></svg></button>
           </div>
         </div>
-        <div id="items" class="grid"></div>
+        <div id="items"></div>
         <div class="empty hidden" id="empty">
           <svg class="ic xl"><use href="/assets/icons.svg#i-cloud-upload"/></svg>
           <h3>This folder is empty</h3>
@@ -125,7 +134,7 @@
 
       <!-- Search results -->
       <section id="view-search" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted" id="search-count">Search</div><h1 id="search-title"></h1></div></div>
+        <div class="headrow"><div><h1 id="search-title"></h1><div class="lead" id="search-count">Search</div></div></div>
         <div class="filters" id="filters">
           <label class="chip" id="sfc-type"><svg class="ic"><use href="/assets/icons.svg#i-files"/></svg><select id="sf-type" aria-label="Type">
             <option value="">All types</option><option value="folders">Folders</option><option value="photos">Photos</option><option value="videos">Videos</option>
@@ -155,7 +164,7 @@
       <!-- Photos -->
       <section id="view-photos" class="view hidden">
         <div class="headrow">
-          <div><div class="crumbs muted" id="photos-count"></div><h1 id="photos-title">Photos &amp; videos</h1></div>
+          <div><h1 id="photos-title">Photos</h1><div class="lead" id="photos-count"></div></div>
           <div class="spacer"></div>
           <div class="seg toggle" id="ph-tabs">
             <a href="#/photos" data-t="timeline"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Timeline</a>
@@ -206,9 +215,134 @@
         </div>
       </section>
 
-      <!-- WebDAV -->
-      <section id="view-connect" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted">Access your files from other apps</div><h1>WebDAV</h1></div></div>
+      <!-- Trash -->
+      <section id="view-trash" class="view hidden">
+        <div class="headrow">
+          <div><h1>Trash</h1><div class="lead" id="trash-sum"></div></div>
+          <div class="spacer"></div>
+          <button class="btn" id="btn-restore-all"><svg class="ic"><use href="/assets/icons.svg#i-undo-2"/></svg>Restore all</button>
+          <button class="btn danger" id="btn-empty-trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Empty trash</button>
+        </div>
+        <div class="trash-info"><svg class="ic"><use href="/assets/icons.svg#i-info"/></svg><span id="trash-note">Deleted items stay here for 30 days, then they are removed for good. They still count towards your storage.</span></div>
+        <div id="trash-items" class="list trash"></div>
+        <div class="empty hidden" id="trash-empty">
+          <svg class="ic xl"><use href="/assets/icons.svg#i-trash"/></svg>
+          <h3>Trash is empty</h3>
+          <p class="muted">Files you delete, from here or over WebDAV, land here first so you can get them back.</p>
+        </div>
+      </section>
+
+      <!-- Shared -->
+      <section id="view-shared" class="view hidden">
+        <div class="headrow">
+          <div><h1>Shared</h1><div class="lead">Links you made, and folders others share with you</div></div>
+          <div class="spacer"></div>
+          <button class="btn" id="sh-new"><svg class="ic"><use href="/assets/icons.svg#i-share-2"/></svg>New share</button>
+        </div>
+        <div class="home-sec">
+          <div class="home-head"><h2>Your shares</h2></div>
+          <div id="sh-out" class="list"></div>
+          <p class="muted small hidden" id="sh-out-empty">Share a file or folder from its ⋮ menu: a link anyone can open, a link people can upload to, or a folder for another user.</p>
+        </div>
+        <div class="home-sec">
+          <div class="home-head"><h2>Shared with you</h2></div>
+          <div id="sh-in" class="list"></div>
+          <p class="muted small hidden" id="sh-in-empty">When someone shares a folder with you, it shows up here.</p>
+        </div>
+      </section>
+
+      <!-- Activity -->
+      <section id="view-activity" class="view hidden">
+        <div class="headrow">
+          <div><h1>Activity</h1><div class="lead">What happened to your files, and from which device</div></div>
+        </div>
+        <div class="act-filters">
+          <label class="chip grow"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><input id="act-q" type="search" placeholder="File, folder or device" aria-label="Filter"></label>
+          <label class="chip"><select id="act-action" aria-label="What">
+            <option value="">Everything</option><option value="upload">Uploads</option><option value="save">Edits</option>
+            <option value="trash">Deleted</option><option value="restore">Restored</option><option value="move">Moved</option>
+            <option value="rename">Renamed</option><option value="mkdir">New folders</option><option value="share">Shared</option>
+            <option value="share-open">Share links opened</option><option value="share-download">Downloaded through links</option><option value="share-upload">Received uploads</option><option value="guard">Protection</option>
+          </select></label>
+          <label class="check hidden" id="act-all-row"><input type="checkbox" id="act-all"> Everyone</label>
+        </div>
+        <div id="act-list"></div>
+        <div class="btnrow center"><button class="btn hidden" id="act-more">Show older</button></div>
+        <div class="empty hidden" id="act-empty">
+          <svg class="ic xl"><use href="/assets/icons.svg#i-activity"/></svg>
+          <h3>Nothing yet</h3>
+          <p class="muted">Uploads, changes, moves, deletions and shares show up here, with the device they came from.</p>
+        </div>
+      </section>
+
+      <!-- Storage -->
+      <section id="view-storage" class="view hidden">
+        <div class="headrow"><div><h1>Storage</h1><div class="lead">What is using your space</div></div></div>
+        <div class="card st-hero">
+          <div class="st-total"><b id="st-used"></b><span class="muted" id="st-of"></span></div>
+          <div class="st-bar" id="st-bar"></div>
+          <div class="st-legend" id="st-legend"></div>
+        </div>
+        <div class="st-cards">
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</h3>
+            <div class="st-num" id="st-ver"></div>
+            <p class="muted small" id="st-ver-policy"></p>
+            <div class="btnrow"><button class="btn small" id="st-ver-settings"><svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg>Settings</button><button class="btn small danger" id="st-ver-clear"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete all</button></div>
+          </div>
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</h3>
+            <div class="st-num" id="st-trash"></div>
+            <p class="muted small" id="st-trash-policy"></p>
+            <div class="btnrow"><a class="btn small" href="#/trash"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg>Open trash</a></div>
+          </div>
+          <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Disk</h3>
+            <div class="st-num" id="st-disk"></div>
+            <div class="meter"><i id="st-disk-bar"></i></div>
+            <p class="muted small" id="st-disk-note"></p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-files"/></svg>Largest files</h3></div>
+          <div class="list search" id="st-largest"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Duplicates</h3>
+            <div class="spacer"></div>
+            <button class="btn small" id="st-dups"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><span>Find duplicates</span></button>
+          </div>
+          <p class="muted small" id="st-dups-note">Finds files with exactly the same content anywhere in your files. Only files of the same size are read, so it is quick even on a Pi.</p>
+          <div id="st-dups-list"></div>
+        </div>
+      </section>
+
+      <!-- Server: health, connecting apps, users, backups, access, name and look -->
+      <section id="view-admin" class="view hidden">
+        <div class="headrow"><div><h1>Server</h1><div class="lead" id="server-lead"></div></div></div>
+        <nav class="tabs" id="server-tabs"><a href="#/server/overview" data-t="overview">Overview</a><a href="#/server/connect" data-t="connect">Connect apps</a><a href="#/server/users" data-t="users">Users</a><a href="#/server/backups" data-t="backups">Backups</a><a href="#/server/outside" data-t="outside">Outside access</a><a href="#/server/look" data-t="look">Name and look</a></nav>
+        <div id="server-overview" class="panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Server health</h3>
+            <div class="spacer"></div>
+            <span class="muted small" id="hl-model"></span>
+          </div>
+          <div id="hl-warn"></div>
+          <div class="hl-grid" id="hl-grid"></div>
+          <div class="hl-foot muted small" id="hl-foot"></div>
+        </div>
+        <div class="card" id="upd-card">
+          <div class="card-head">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-sparkles"/></svg>Updates</h3>
+            <div class="spacer"></div>
+            <button class="btn" id="upd-check"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Check now</span></button>
+          </div>
+          <div id="upd-body"></div>
+        </div>
+        </div>
+        <div id="server-connect" class="panel hidden">
         <div class="card dav-hero">
           <div class="dav-hero-icon"><svg class="ic"><use href="/assets/icons.svg#i-server"/></svg></div>
           <div class="grow">
@@ -277,129 +411,64 @@
             <button class="btn small" id="rclone-copy"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Copy rclone command</button>
           </div>
         </div>
-      </section>
-
-      <!-- Trash -->
-      <section id="view-trash" class="view hidden">
-        <div class="headrow">
-          <div><div class="crumbs muted" id="trash-sum"></div><h1>Trash</h1></div>
-          <div class="spacer"></div>
-          <button class="btn danger" id="btn-empty-trash"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Empty trash</button>
         </div>
-        <div class="trash-info"><svg class="ic"><use href="/assets/icons.svg#i-info"/></svg><span id="trash-note">Deleted items stay here for 30 days, then they are removed for good. They still count towards your storage.</span></div>
-        <div id="trash-items" class="list trash"></div>
-        <div class="empty hidden" id="trash-empty">
-          <svg class="ic xl"><use href="/assets/icons.svg#i-trash"/></svg>
-          <h3>Trash is empty</h3>
-          <p class="muted">Files you delete, from here or over WebDAV, land here first so you can get them back.</p>
-        </div>
-      </section>
-
-      <!-- Shared -->
-      <section id="view-shared" class="view hidden">
-        <div class="headrow">
-          <div><div class="crumbs muted">Links you made, and folders others share with you</div><h1>Shared</h1></div>
-        </div>
-        <div class="home-sec">
-          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Shared with you</h2></div>
-          <div id="sh-in" class="list"></div>
-          <p class="muted small hidden" id="sh-in-empty">When someone shares a folder with you, it shows up here.</p>
-        </div>
-        <div class="home-sec">
-          <div class="home-head"><h2><svg class="ic"><use href="/assets/icons.svg#i-link"/></svg>Your shares</h2></div>
-          <div id="sh-out" class="list"></div>
-          <p class="muted small hidden" id="sh-out-empty">Share a file or folder from its ⋮ menu: a link anyone can open, a link people can upload to, or a folder for another user.</p>
-        </div>
-      </section>
-
-      <!-- Activity -->
-      <section id="view-activity" class="view hidden">
-        <div class="headrow">
-          <div><div class="crumbs muted">What happened to your files, and from which device</div><h1>Activity</h1></div>
-        </div>
-        <div class="act-filters">
-          <label class="chip grow"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><input id="act-q" type="search" placeholder="File, folder or device" aria-label="Filter"></label>
-          <label class="chip"><select id="act-action" aria-label="What">
-            <option value="">Everything</option><option value="upload">Uploads</option><option value="save">Edits</option>
-            <option value="trash">Deleted</option><option value="restore">Restored</option><option value="move">Moved</option>
-            <option value="rename">Renamed</option><option value="mkdir">New folders</option><option value="share">Shared</option>
-            <option value="share-open">Share links opened</option><option value="share-download">Downloaded through links</option><option value="share-upload">Received uploads</option><option value="guard">Protection</option>
-          </select></label>
-          <label class="check hidden" id="act-all-row"><input type="checkbox" id="act-all"> Everyone</label>
-        </div>
-        <div id="act-list"></div>
-        <div class="btnrow center"><button class="btn hidden" id="act-more">Show older</button></div>
-        <div class="empty hidden" id="act-empty">
-          <svg class="ic xl"><use href="/assets/icons.svg#i-activity"/></svg>
-          <h3>Nothing yet</h3>
-          <p class="muted">Uploads, changes, moves, deletions and shares show up here, with the device they came from.</p>
-        </div>
-      </section>
-
-      <!-- Storage -->
-      <section id="view-storage" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted">What is using your space</div><h1>Storage</h1></div></div>
-        <div class="card st-hero">
-          <div class="st-total"><b id="st-used"></b><span class="muted" id="st-of"></span></div>
-          <div class="st-bar" id="st-bar"></div>
-          <div class="st-legend" id="st-legend"></div>
-        </div>
-        <div class="st-cards">
-          <div class="card">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</h3>
-            <div class="st-num" id="st-ver"></div>
-            <p class="muted small" id="st-ver-policy"></p>
-            <div class="btnrow"><button class="btn small" id="st-ver-settings"><svg class="ic"><use href="/assets/icons.svg#i-settings"/></svg>Settings</button><button class="btn small danger" id="st-ver-clear"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Delete all</button></div>
-          </div>
-          <div class="card">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</h3>
-            <div class="st-num" id="st-trash"></div>
-            <p class="muted small" id="st-trash-policy"></p>
-            <div class="btnrow"><a class="btn small" href="#/trash"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg>Open trash</a></div>
-          </div>
-          <div class="card">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Disk</h3>
-            <div class="st-num" id="st-disk"></div>
-            <div class="meter"><i id="st-disk-bar"></i></div>
-            <p class="muted small" id="st-disk-note"></p>
-          </div>
-        </div>
+        <div id="server-users" class="panel hidden">
         <div class="card">
-          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-files"/></svg>Largest files</h3></div>
-          <div class="list search" id="st-largest"></div>
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Users</h3></div>
+          <table class="tbl">
+            <thead><tr><th>User</th><th class="num">Used</th><th class="num hide-sm">Quota</th><th></th></tr></thead>
+            <tbody id="users"></tbody>
+          </table>
+          <form class="formrow" id="form-user">
+            <input id="nu-name" placeholder="Username" required autocomplete="off">
+            <input id="nu-pass" type="password" placeholder="Password (min 8)" required autocomplete="new-password">
+            <input id="nu-quota" type="number" min="0" step="1" placeholder="Quota GB (0 = none)">
+            <label class="check"><input type="checkbox" id="nu-admin"> Admin</label>
+            <button class="btn primary" type="submit"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add user</button>
+          </form>
         </div>
+        </div>
+        <div id="server-backups" class="panel hidden">
         <div class="card">
           <div class="card-head">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg>Duplicates</h3>
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-archive"/></svg>Backups</h3>
             <div class="spacer"></div>
-            <button class="btn small" id="st-dups"><svg class="ic"><use href="/assets/icons.svg#i-search"/></svg><span>Find duplicates</span></button>
+            <a id="btn-backup-latest" class="btn" href="/api/admin/backups/latest/download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Latest .tar.zst</a>
+            <button class="btn primary" id="btn-backup"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Backup now</span></button>
           </div>
-          <p class="muted small" id="st-dups-note">Finds files with exactly the same content anywhere in your files. Only files of the same size are read, so it is quick even on a Pi.</p>
-          <div id="st-dups-list"></div>
+          <p class="muted small" id="backup-info"></p>
+          <div id="backup-check" class="alert hidden"></div>
+          <table class="tbl">
+            <thead><tr><th>Snapshot</th><th class="hide-sm">Status</th><th>Restore check</th><th class="num hide-sm">Files</th><th class="num hide-sm">New data</th><th></th></tr></thead>
+            <tbody id="backups"></tbody>
+          </table>
         </div>
-      </section>
-
-      <!-- Admin -->
-      <section id="view-admin" class="view hidden">
-        <div class="headrow"><div><div class="crumbs muted">Administration</div><h1>Server &amp; users</h1></div></div>
-        <div class="card">
+        <div class="card" id="offsite">
           <div class="card-head">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-activity"/></svg>Server health</h3>
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Off-site copy</h3>
             <div class="spacer"></div>
-            <span class="muted small" id="hl-model"></span>
+            <label class="check"><input type="checkbox" id="os-on"> On</label>
           </div>
-          <div id="hl-warn"></div>
-          <div class="hl-grid" id="hl-grid"></div>
-          <div class="hl-foot muted small" id="hl-foot"></div>
-        </div>
-        <div class="card" id="upd-card">
-          <div class="card-head">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-sparkles"/></svg>Updates</h3>
-            <div class="spacer"></div>
-            <button class="btn" id="upd-check"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Check now</span></button>
+          <p class="muted small">After each backup, an encrypted copy goes to cloud storage you rent (Backblaze B2, Cloudflare R2, AWS S3, Wasabi, any S3-compatible service), so a dead SD card, fire or theft does not take your files. Files are encrypted on the Pi with your passphrase; the provider only sees noise. Only changes are sent.</p>
+          <div class="fields2 os-grid">
+            <label class="field"><span>Endpoint</span><input id="os-endpoint" placeholder="https://s3.eu-central-003.backblazeb2.com" spellcheck="false"></label>
+            <label class="field"><span>Region (if asked)</span><input id="os-region" placeholder="eu-central-003 or auto" spellcheck="false"></label>
+            <label class="field"><span>Bucket</span><input id="os-bucket" spellcheck="false"></label>
+            <label class="field"><span>Folder in the bucket (optional)</span><input id="os-prefix" placeholder="aerovault" spellcheck="false"></label>
+            <label class="field"><span>Access key ID</span><input id="os-access" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Secret key</span><input id="os-secret" type="password" autocomplete="new-password"></label>
           </div>
-          <div id="upd-body"></div>
+          <label class="field"><span>Encryption passphrase (at least 12 characters)</span><input id="os-pass" type="password" autocomplete="new-password"></label>
+          <p class="muted small"><b>Write the passphrase down somewhere safe, away from the Pi.</b> Without it nobody, not even you, can read the copy. To restore on a new Pi: <code>docker exec aerovault aerovault offsite-restore /data/restore</code>.</p>
+          <div class="btnrow">
+            <button class="btn" id="os-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save</button>
+            <button class="btn" id="os-test"><svg class="ic"><use href="/assets/icons.svg#i-circle-check"/></svg>Test</button>
+            <button class="btn primary" id="os-run"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Send now</button>
+          </div>
+          <p class="small" id="os-status"></p>
         </div>
+        </div>
+        <div id="server-outside" class="panel hidden">
         <div class="card" id="remote">
           <div class="card-head">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-globe"/></svg>Access from outside</h3>
@@ -432,37 +501,11 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
           </details>
           <p class="muted small rc-never"><svg class="ic"><use href="/assets/icons.svg#i-triangle-alert"/></svg>Don't forward ports 8080 or 9999 on your router: that puts the Pi in front of every scanner on the internet.</p>
         </div>
-        <div class="card">
-          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-users"/></svg>Users</h3></div>
-          <table class="tbl">
-            <thead><tr><th>User</th><th class="num">Used</th><th class="num hide-sm">Quota</th><th></th></tr></thead>
-            <tbody id="users"></tbody>
-          </table>
-          <form class="formrow" id="form-user">
-            <input id="nu-name" placeholder="Username" required autocomplete="off">
-            <input id="nu-pass" type="password" placeholder="Password (min 8)" required autocomplete="new-password">
-            <input id="nu-quota" type="number" min="0" step="1" placeholder="Quota GB (0 = none)">
-            <label class="check"><input type="checkbox" id="nu-admin"> Admin</label>
-            <button class="btn primary" type="submit"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add user</button>
-          </form>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-archive"/></svg>Backups</h3>
-            <div class="spacer"></div>
-            <a id="btn-backup-latest" class="btn" href="/api/admin/backups/latest/download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg>Latest .tar.zst</a>
-            <button class="btn primary" id="btn-backup"><svg class="ic"><use href="/assets/icons.svg#i-refresh-cw"/></svg><span>Backup now</span></button>
-          </div>
-          <p class="muted small" id="backup-info"></p>
-          <div id="backup-check" class="alert hidden"></div>
-          <table class="tbl">
-            <thead><tr><th>Snapshot</th><th class="hide-sm">Status</th><th>Restore check</th><th class="num hide-sm">Files</th><th class="num hide-sm">New data</th><th></th></tr></thead>
-            <tbody id="backups"></tbody>
-          </table>
-        </div>
+        <div id="server-look" class="panel hidden">
         <div class="card" id="brand-card">
-          <h2><svg class="ic"><use href="/assets/icons.svg#i-palette"/></svg>Name, logo and wallpaper</h2>
-          <p class="muted small">Make AeroVault yours: the name and logo show in the menu, the browser tab and on the sign-in page; the wallpaper shows behind the sign-in page and on Home (everyone can hide it on Home in Settings).</p>
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-palette"/></svg>Name, logo and wallpaper</h3></div>
+          <p class="muted small">Make AeroVault yours: the name and logo show in the menu, the browser tab and on the sign-in page; the wallpaper is the picture at the top of every page and behind the sign-in page (everyone can hide it for themselves in Settings).</p>
           <div class="fields2">
             <label class="field"><span>Name</span><input id="br-name" maxlength="40" placeholder="AeroVault" autocomplete="off"></label>
           </div>
@@ -473,33 +516,143 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
               <p class="muted small">PNG, JPEG, WebP or GIF, up to 512 KB. Square works best.</p></div>
             <div><span class="sub">Wallpaper</span><div class="br-prev wide" id="br-wall"></div>
               <div class="btnrow"><button type="button" class="btn small" id="br-wall-up"><svg class="ic"><use href="/assets/icons.svg#i-upload"/></svg>Upload</button><button type="button" class="btn small hidden" id="br-wall-rm"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg>Remove</button></div>
-              <p class="muted small">A wide photo, up to 6 MB.</p></div>
+              <p class="muted small">A wide, dark photo works best, up to 6 MB. Remove brings back the mountain.</p></div>
           </div>
         </div>
-        <div class="card" id="offsite">
-          <div class="card-head">
-            <h3><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Off-site copy</h3>
-            <div class="spacer"></div>
-            <label class="check"><input type="checkbox" id="os-on"> On</label>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="view-settings" class="view hidden">
+        <div class="headrow"><div><h1>Settings</h1><div class="lead" id="settings-lead"></div></div><div class="spacer"></div><button class="btn" id="btn-logout"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg>Sign out</button></div>
+        <nav class="tabs" id="settings-tabs"><a href="#/settings/look" data-t="look">Appearance</a><a href="#/settings/files" data-t="files">Files</a><a href="#/settings/security" data-t="security">Security</a><a href="#/settings/alerts" data-t="alerts">Alerts</a></nav>
+        <div id="settings-look" class="panel hidden">
+          <div class="card">
+          <span class="sub">Theme</span>
+          <div class="themes" id="set-theme"></div>
+          <span class="sub">Accent colour</span>
+          <div class="swatches" id="set-accent"></div>
           </div>
-          <p class="muted small">After each backup, an encrypted copy goes to cloud storage you rent (Backblaze B2, Cloudflare R2, AWS S3, Wasabi, any S3-compatible service), so a dead SD card, fire or theft does not take your files. Files are encrypted on the Pi with your passphrase; the provider only sees noise. Only changes are sent.</p>
-          <div class="fields2 os-grid">
-            <label class="field"><span>Endpoint</span><input id="os-endpoint" placeholder="https://s3.eu-central-003.backblazeb2.com" spellcheck="false"></label>
-            <label class="field"><span>Region (if asked)</span><input id="os-region" placeholder="eu-central-003 or auto" spellcheck="false"></label>
-            <label class="field"><span>Bucket</span><input id="os-bucket" spellcheck="false"></label>
-            <label class="field"><span>Folder in the bucket (optional)</span><input id="os-prefix" placeholder="aerovault" spellcheck="false"></label>
-            <label class="field"><span>Access key ID</span><input id="os-access" autocomplete="off" spellcheck="false"></label>
-            <label class="field"><span>Secret key</span><input id="os-secret" type="password" autocomplete="new-password"></label>
+          <div class="card">
+          <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-rows-3"/></svg>Spacing</span>
+          <div class="seg wide" id="set-density" data-pref="density">
+            <button type="button" data-v="compact">Compact</button>
+            <button type="button" data-v="">Normal</button>
+            <button type="button" data-v="comfy">Roomy</button>
           </div>
-          <label class="field"><span>Encryption passphrase (at least 12 characters)</span><input id="os-pass" type="password" autocomplete="new-password"></label>
-          <p class="muted small"><b>Write the passphrase down somewhere safe, away from the Pi.</b> Without it nobody, not even you, can read the copy. To restore on a new Pi: <code>docker exec aerovault aerovault offsite-restore /data/restore</code>.</p>
+          <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-type"/></svg>Text size</span>
+          <div class="seg wide" id="set-text" data-pref="text">
+            <button type="button" data-v="small">Small</button>
+            <button type="button" data-v="">Normal</button>
+            <button type="button" data-v="large">Large</button>
+          </div>
+          <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-square"/></svg>Corners</span>
+          <div class="seg wide" id="set-corners" data-pref="corners">
+            <button type="button" data-v="square">Square</button>
+            <button type="button" data-v="">Normal</button>
+            <button type="button" data-v="round">Round</button>
+          </div>
+          <label class="check" id="set-wall-f"><input type="checkbox" id="set-wall"> Show the picture at the top of every page</label>
+          <p class="muted small">Your look is saved to your account, so it follows you to every device. Grid or list and the sort order are remembered for each folder.</p>
+          </div>
+        </div>
+        <div id="settings-files" class="panel hidden">
+          <div class="cards2">
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</h3></div>
+          <p class="muted small">When a file is replaced (a new upload, or an app saving over WebDAV) the old copy can be kept.</p>
+          <label class="field"><span>Versioning</span>
+            <select id="set-vmode">
+              <option value="off">Off</option>
+              <option value="trashcan">Trash can</option>
+              <option value="simple">Simple</option>
+              <option value="staggered">Staggered</option>
+            </select>
+          </label>
+          <p class="muted small" id="set-vhelp"></p>
+          <div class="fields2">
+            <label class="field" id="set-keep-f"><span>Keep versions</span><input id="set-keep" type="number" min="1" max="100" inputmode="numeric"></label>
+            <label class="field" id="set-days-f"><span id="set-days-l">Clean out after (days)</span><input id="set-days" type="number" min="0" max="3650" inputmode="numeric"></label>
+          </div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</h3></div>
+          <div class="fields2">
+            <label class="field"><span>Clean out after (days)</span><input id="set-tdays" type="number" min="0" max="3650" inputmode="numeric"></label>
+          </div>
+          <p class="muted small">0 keeps deleted items until you empty the trash yourself.</p>
+          </div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-wand"/></svg>Auto-sort</h3></div>
+          <p class="muted small">Tidy folders by themselves: for example, PDFs that land in Downloads are moved to Documents. Files are moved a few seconds after they arrive.</p>
+          <label class="check"><input type="checkbox" id="as-on"> Sort new files with these rules</label>
+          <div class="rules" id="as-rules"></div>
+          <div class="btnrow"><button type="button" class="btn small" id="as-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a rule</button></div>
+          </div>
+        </div>
+        <div id="settings-security" class="panel hidden">
+          <div class="cards2">
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-lock"/></svg>Password</h3></div>
+          <p class="muted small">Use a long one you don't use anywhere else.</p>
+          <div class="btnrow"><button type="button" class="btn small" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button></div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>2-step login</h3></div>
+          <p class="muted small" id="sec-2fa-text"></p>
           <div class="btnrow">
-            <button class="btn" id="os-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save</button>
-            <button class="btn" id="os-test"><svg class="ic"><use href="/assets/icons.svg#i-circle-check"/></svg>Test</button>
-            <button class="btn primary" id="os-run"><svg class="ic"><use href="/assets/icons.svg#i-cloud-upload"/></svg>Send now</button>
+            <button type="button" class="btn small" id="sec-2fa"></button>
+            <button type="button" class="btn small hidden" id="sec-recovery"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>New recovery codes</button>
           </div>
-          <p class="small" id="os-status"></p>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>Passkeys</h3></div>
+          <p class="muted small" id="pk-text">Sign in with your fingerprint, face or phone instead of typing your password. Nothing to steal or phish.</p>
+          <div id="pk-list"></div>
+          <div class="btnrow"><button type="button" class="btn small" id="pk-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a passkey</button></div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>App passwords</h3></div>
+          <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
+          <div id="sec-apps"></div>
+          <div class="btnrow"><button type="button" class="btn small" id="sec-app-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Create app password</button></div>
+          </div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Devices</h3></div>
+          <p class="muted small">Browsers and apps signed in to your account. Sign out one you don't recognise or have lost.</p>
+          <div id="sec-sessions"></div>
+          <div class="btnrow">
+            <button type="button" class="btn small" id="sec-end-others"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg>Sign out other devices</button>
+            <button type="button" class="btn small" id="sec-history"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>Sign-in history</button>
+          </div>
+          </div>
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-shield-alert"/></svg>Ransomware protection</h3></div>
+          <p class="muted small" id="gd-text"></p>
+          <label class="check"><input type="checkbox" id="gd-on"> Stop a device that deletes or overwrites a great many files at once</label>
+          <div id="gd-blocks"></div>
+          </div>
         </div>
+        <div id="settings-alerts" class="panel hidden">
+          <div class="card">
+          <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-bell"/></svg>Alerts on your phone</h3></div>
+          <p class="muted small">Get a push message when someone signs in from a new device, types a wrong password, uploads through your links, or when protection stops a device. Install the free <b>ntfy</b> app, subscribe to a long topic name only you know, and paste its address here.</p>
+          <label class="field"><span>ntfy topic address</span><input id="al-url" placeholder="https://ntfy.sh/a-long-secret-name" autocomplete="off" spellcheck="false"></label>
+          <div class="al-events" id="al-events">
+            <label class="check"><input type="checkbox" value="login"> New sign-ins</label>
+            <label class="check"><input type="checkbox" value="fail"> Wrong passwords</label>
+            <label class="check"><input type="checkbox" value="guard"> Protection</label>
+            <label class="check"><input type="checkbox" value="share"> Shares</label>
+          </div>
+          <div class="btnrow">
+            <button type="button" class="btn small" id="al-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save</button>
+            <button type="button" class="btn small" id="al-test"><svg class="ic"><use href="/assets/icons.svg#i-bell"/></svg>Send a test</button>
+          </div>
+          </div>
+        </div>
+        <p class="muted small" id="set-about"></p>
       </section>
     </main>
   </div>
@@ -597,6 +750,15 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
   </div>
 </div>
 
+<!-- Phones: the bar at the bottom -->
+<nav id="tabbar" aria-label="Main">
+  <a href="#/home" data-view="home"><svg class="ic"><use href="/assets/icons.svg#i-house"/></svg>Home</a>
+  <a href="#/files/" data-view="files"><svg class="ic"><use href="/assets/icons.svg#i-hard-drive"/></svg>Files</a>
+  <button type="button" id="tab-add" title="Add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg></button>
+  <a href="#/photos" data-view="photos"><svg class="ic"><use href="/assets/icons.svg#i-images"/></svg>Photos</a>
+  <button type="button" id="tab-more"><svg class="ic"><use href="/assets/icons.svg#i-menu"/></svg>More</button>
+</nav>
+
 <!-- Context menu -->
 <div id="menu" class="hidden" role="menu"></div>
 
@@ -692,105 +854,6 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
       <div class="spacer"></div>
       <button value="cancel" class="btn">Close</button>
       <button type="button" class="btn primary" id="shd-create"><svg class="ic"><use href="/assets/icons.svg#i-share-2"/></svg>Create</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="settings">
-  <form method="dialog">
-    <h3>Settings</h3>
-    <span class="sub">Theme</span>
-    <div class="themes" id="set-theme"></div>
-    <span class="sub">Accent colour</span>
-    <div class="swatches" id="set-accent"></div>
-    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-rows-3"/></svg>Spacing</span>
-    <div class="seg wide" id="set-density" data-pref="density">
-      <button type="button" data-v="compact">Compact</button>
-      <button type="button" data-v="">Normal</button>
-      <button type="button" data-v="comfy">Roomy</button>
-    </div>
-    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-type"/></svg>Text size</span>
-    <div class="seg wide" id="set-text" data-pref="text">
-      <button type="button" data-v="small">Small</button>
-      <button type="button" data-v="">Normal</button>
-      <button type="button" data-v="large">Large</button>
-    </div>
-    <span class="sub"><svg class="ic"><use href="/assets/icons.svg#i-square"/></svg>Corners</span>
-    <div class="seg wide" id="set-corners" data-pref="corners">
-      <button type="button" data-v="square">Square</button>
-      <button type="button" data-v="">Normal</button>
-      <button type="button" data-v="round">Round</button>
-    </div>
-    <label class="check hidden" id="set-wall-f"><input type="checkbox" id="set-wall"> Show the wallpaper on Home</label>
-    <p class="muted small">Your look is saved to your account, so it follows you to every device. Grid or list and the sort order are remembered for each folder.</p>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>File versions</span>
-    <p class="muted small">When a file is replaced (a new upload, or an app saving over WebDAV) the old copy can be kept.</p>
-    <label class="field"><span>Versioning</span>
-      <select id="set-vmode">
-        <option value="off">Off</option>
-        <option value="trashcan">Trash can</option>
-        <option value="simple">Simple</option>
-        <option value="staggered">Staggered</option>
-      </select>
-    </label>
-    <p class="muted small" id="set-vhelp"></p>
-    <div class="fields2">
-      <label class="field" id="set-keep-f"><span>Keep versions</span><input id="set-keep" type="number" min="1" max="100" inputmode="numeric"></label>
-      <label class="field" id="set-days-f"><span id="set-days-l">Clean out after (days)</span><input id="set-days" type="number" min="0" max="3650" inputmode="numeric"></label>
-    </div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg>Trash</span>
-    <div class="fields2">
-      <label class="field"><span>Clean out after (days)</span><input id="set-tdays" type="number" min="0" max="3650" inputmode="numeric"></label>
-    </div>
-    <p class="muted small">0 keeps deleted items until you empty the trash yourself.</p>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-wand"/></svg>Auto-sort</span>
-    <p class="muted small">Tidy folders by themselves: for example, PDFs that land in Downloads are moved to Documents. Files are moved a few seconds after they arrive.</p>
-    <label class="check"><input type="checkbox" id="as-on"> Sort new files with these rules</label>
-    <div class="rules" id="as-rules"></div>
-    <div class="btnrow"><button type="button" class="btn small" id="as-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a rule</button></div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>2-step login</span>
-    <p class="muted small" id="sec-2fa-text"></p>
-    <div class="btnrow">
-      <button type="button" class="btn small" id="sec-2fa"></button>
-      <button type="button" class="btn small hidden" id="sec-recovery"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>New recovery codes</button>
-    </div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-fingerprint"/></svg>Passkeys</span>
-    <p class="muted small" id="pk-text">Sign in with your fingerprint, face or phone instead of typing your password. Nothing to steal or phish.</p>
-    <div id="pk-list"></div>
-    <div class="btnrow"><button type="button" class="btn small" id="pk-add"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Add a passkey</button></div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>App passwords</span>
-    <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
-    <div id="sec-apps"></div>
-    <div class="btnrow"><button type="button" class="btn small" id="sec-app-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Create app password</button></div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-bell"/></svg>Alerts on your phone</span>
-    <p class="muted small">Get a push message when someone signs in from a new device, types a wrong password, uploads through your links, or when protection stops a device. Install the free <b>ntfy</b> app, subscribe to a long topic name only you know, and paste its address here.</p>
-    <label class="field"><span>ntfy topic address</span><input id="al-url" placeholder="https://ntfy.sh/a-long-secret-name" autocomplete="off" spellcheck="false"></label>
-    <div class="al-events" id="al-events">
-      <label class="check"><input type="checkbox" value="login"> New sign-ins</label>
-      <label class="check"><input type="checkbox" value="fail"> Wrong passwords</label>
-      <label class="check"><input type="checkbox" value="guard"> Protection</label>
-      <label class="check"><input type="checkbox" value="share"> Shares</label>
-    </div>
-    <div class="btnrow">
-      <button type="button" class="btn small" id="al-save"><svg class="ic"><use href="/assets/icons.svg#i-save"/></svg>Save</button>
-      <button type="button" class="btn small" id="al-test"><svg class="ic"><use href="/assets/icons.svg#i-bell"/></svg>Send a test</button>
-    </div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-shield-alert"/></svg>Ransomware protection</span>
-    <p class="muted small" id="gd-text"></p>
-    <label class="check"><input type="checkbox" id="gd-on"> Stop a device that deletes or overwrites a great many files at once</label>
-    <div id="gd-blocks"></div>
-    <span class="sub sec"><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Devices</span>
-    <p class="muted small">Browsers and apps signed in to your account. Sign out one you don't recognise or have lost.</p>
-    <div id="sec-sessions"></div>
-    <div class="btnrow">
-      <button type="button" class="btn small" id="sec-end-others"><svg class="ic"><use href="/assets/icons.svg#i-log-out"/></svg>Sign out other devices</button>
-      <button type="button" class="btn small" id="sec-history"><svg class="ic"><use href="/assets/icons.svg#i-history"/></svg>Sign-in history</button>
-    </div>
-    <p class="muted small" id="set-about"></p>
-    <div class="btns">
-      <button type="button" class="btn" id="btn-password"><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>Change password</button>
-      <div class="spacer"></div>
-      <button value="ok" class="btn primary">Done</button>
     </div>
   </form>
 </dialog>
