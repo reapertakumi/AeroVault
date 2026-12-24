@@ -5,3 +5,4 @@
 *.exe
 .env
 /tailscale/state/
+/site

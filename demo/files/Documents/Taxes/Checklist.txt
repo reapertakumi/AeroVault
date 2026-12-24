@@ -1,0 +1,4 @@
+[x] Bank statements
+[x] Receipts sorted
+[ ] Travel costs
+[ ] Send before the end of May

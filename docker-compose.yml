@@ -28,7 +28,7 @@ services:
       options: { max-size: "5m", max-file: "2" }
 
   # Optional: reach AeroVault from anywhere, privately, at https://aerovault.<your-tailnet>.ts.net
-  # with a real certificate and nothing opened on your router. See README → Access from outside.
+  # with a real certificate and nothing opened on your router. See docs/guide.md → Access from outside.
   #   docker compose --profile tailscale up -d && docker compose logs tailscale   (open the sign-in link)
   tailscale:
     image: tailscale/tailscale:latest

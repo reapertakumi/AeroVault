@@ -7,3 +7,5 @@ rclone
 docker-compose.yml
 tailscale
 android
+demo
+docs

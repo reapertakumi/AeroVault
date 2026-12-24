@@ -7,6 +7,7 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 ## [Unreleased]
 
 ### Pi server and web app
+- **Live demo**: try the web app in your browser at [reapertakumi.github.io/AeroVault](https://reapertakumi.github.io/AeroVault/), with made-up files. New README with screenshots; the details are in [docs/guide.md](docs/guide.md)
 - **New look**: a midnight theme with a picture at the top of every page (yours, or the mountain that comes with it), folders as slim cards that say how many items they hold, and one set of line icons. Hide the picture in Settings → Appearance
 - **iPhone videos play in every browser**: when a browser can't show HEVC (H.265), AeroVault makes a copy that it can, once, and keeps your original as it is. Previews of videos are made by the Pi now
 - **Photo editor**: filters, light and colour sliders (brightness, contrast, shadows, sharpness and more), curves for all colours or red, green and blue on their own, and text. Works on several photos at once
