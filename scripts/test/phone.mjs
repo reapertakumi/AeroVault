@@ -149,6 +149,8 @@ async function main() {
   check('it opens the web app', await attach());
   check('sign-in page', await until("!!document.getElementById('password')", 20000));
   shot('sign-in');
+  // the daily look for a newer app offers it by itself; answer it, or it takes the first Back
+  if (await find('A newer app is out', 12000)) { shot('offers-update'); await press('Not now', false); }
   // typed with a finger and the keyboard, as people do
   const type = async (id, text) => {
     const at = await js(`const b=document.getElementById('${id}').getBoundingClientRect(),d=devicePixelRatio;return[(b.x+b.width/2)*d,(b.y+b.height/2)*d]`);
@@ -200,10 +202,8 @@ async function main() {
     check('  a dialog opens over it', await until("!!document.querySelector('dialog[open]')"));
     if (f === 'clip.webm') shot('dialog-over-video');
     await nap(500);
-    const ime = sh('dumpsys input_method | grep -E "mInputShown|mWindowVisible|mInputViewStarted|mIsInputViewShown|mDecorViewVisible|mShowInputRequested"').trim();
-    await js("window.backs=[];if(!window.avBack0){window.avBack0=window.avBack;window.avBack=()=>{const r=avBack0();backs.push([Math.round(performance.now()),r]);return r}}");
     await back();
-    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash,backs]`)) + '\n' + ime);
+    check('  Back closes only the dialog', await until(`!document.querySelector('dialog[open]')&&${isOpen('viewer')}`), JSON.stringify(await js(`return [!!document.querySelector('dialog[open]'),${isOpen('viewer')},location.hash]`)));
     await back();
     check('  Back closes the picture, not the page', await until(`!${isOpen('viewer')}&&location.hash.includes('Trip')`));
   }
