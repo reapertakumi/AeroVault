@@ -37,7 +37,7 @@ function ui() {
 const same = (n, w) => (w instanceof RegExp ? w.test(n.text) : n.id === w || n.text.toLowerCase() === w.toLowerCase());
 async function find(want, ms = 9000) {
   for (const end = Date.now() + ms; ;) {
-    const n = ui().find((x) => same(x, want) && x.h > 4);
+    const all = ui().filter((x) => same(x, want) && x.h > 4), n = all.find((x) => x.id === want || x.cls === 'Button') || all[0];
     if (n) return n;
     if (Date.now() > end) return null;
     await nap(300);
