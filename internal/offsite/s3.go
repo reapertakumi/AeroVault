@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +29,38 @@ type s3 struct {
 	client   *http.Client
 }
 
+// A transfer may take as long as it needs, but not stand still.
+var stallAfter = 5 * time.Minute
+
+var errStalled = errors.New("the connection to the storage stalled")
+
+var transport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	TLSHandshakeTimeout:   30 * time.Second,
+	IdleConnTimeout:       90 * time.Second,
+	ExpectContinueTimeout: time.Second,
+	ForceAttemptHTTP2:     true,
+}
+
+// moving resets the stall timer whenever something was read through it.
+type moving struct {
+	io.Reader
+	t     *time.Timer
+	close func() error
+}
+
+func (m *moving) Read(p []byte) (int, error) {
+	m.t.Reset(stallAfter)
+	n, err := m.Reader.Read(p)
+	if n > 0 {
+		m.t.Reset(stallAfter)
+	}
+	return n, err
+}
+
+func (m *moving) Close() error { return m.close() }
+
 var ErrNotFound = errors.New("not found")
 
 func newS3(c Config) (*s3, error) {
@@ -47,7 +80,7 @@ func newS3(c Config) (*s3, error) {
 		p += "/"
 	}
 	return &s3{endpoint: u, region: region, bucket: c.Bucket, prefix: p, access: c.AccessKey, secret: c.SecretKey,
-		client: &http.Client{Timeout: 0}}, nil
+		client: &http.Client{Transport: transport}}, nil
 }
 
 func uriEncode(s string, slash bool) string {
@@ -81,8 +114,15 @@ func (c *s3) request(ctx context.Context, method, key string, body io.Reader, si
 	if key == "" {
 		u.RawQuery = "max-keys=1&prefix=" + uriEncode(c.prefix, false)
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	stall := time.AfterFunc(stallAfter, func() { cancel(errStalled) })
+	stop := func() { stall.Stop(); cancel(nil) }
+	if body != nil {
+		body = &moving{Reader: body, t: stall, close: func() error { return nil }}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
+		stop()
 		return nil, err
 	}
 	if body != nil {
@@ -113,8 +153,14 @@ func (c *s3) request(ctx context.Context, method, key string, body io.Reader, si
 		", Signature="+hex.EncodeToString(hmacSHA(k, toSign)))
 	resp, err := c.client.Do(req)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errStalled) {
+			err = errStalled
+		}
+		stop()
 		return nil, err
 	}
+	in := resp.Body
+	resp.Body = &moving{Reader: in, t: stall, close: func() error { stop(); return in.Close() }}
 	if resp.StatusCode == http.StatusNotFound {
 		resp.Body.Close()
 		return nil, ErrNotFound

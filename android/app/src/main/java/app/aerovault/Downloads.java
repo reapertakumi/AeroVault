@@ -14,18 +14,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URLDecoder;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Saves files downloaded from AeroVault to the phone's Downloads folder. */
 final class Downloads {
     private Downloads() {}
-
-    private static final ExecutorService bg = Executors.newSingleThreadExecutor();
-
-    static void start(Context c, String url, String disposition, String mime) {
-        bg.execute(() -> run(c, url, disposition, mime));
-    }
 
     static String fileName(String url, String disposition, String mime) {
         if (disposition != null) {
@@ -43,11 +35,17 @@ final class Downloads {
         return URLUtil.guessFileName(url, disposition, mime);
     }
 
-    private static void run(Context c, String url, String disposition, String mime) {
+    interface Progress {
+        /** Told now and then; false stops the download. */
+        boolean at(String name, long done, long total);
+    }
+
+    /** Downloads one file. Returns false when the connection failed and it is worth another try. */
+    static boolean run(Context c, String url, String disposition, String mime, boolean last, Progress progress) {
         String server = Prefs.server(c);
         if (!url.startsWith(server)) {
             toast(c, "Download failed: not from your AeroVault");
-            return;
+            return true;
         }
         String name = fileName(url, disposition, mime);
         ContentResolver cr = c.getContentResolver();
@@ -67,7 +65,15 @@ final class Downloads {
                 try (InputStream in = con.getInputStream(); OutputStream out = cr.openOutputStream(item)) {
                     byte[] buf = new byte[256 * 1024];
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    long done = 0, total = con.getContentLengthLong(), told = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        if (System.currentTimeMillis() - told > 700) {
+                            told = System.currentTimeMillis();
+                            if (!progress.at(name, done, total)) throw new java.io.IOException("stopped");
+                        }
+                    }
                 }
                 v.clear();
                 v.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -78,8 +84,10 @@ final class Downloads {
             }
         } catch (Exception e) {
             if (item != null) cr.delete(item, null, null);
+            if (e instanceof java.io.IOException && !last) return false;
             toast(c, "Download failed: " + e.getMessage());
         }
+        return true;
     }
 
     private static void toast(Context c, String msg) {

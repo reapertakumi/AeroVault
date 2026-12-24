@@ -15,6 +15,8 @@ type Album struct {
 	Count     int    `json:"count"`
 	Cover     string `json:"cover"`
 	CreatedAt int64  `json:"createdAt"`
+	CoverTime int64  `json:"coverTime,omitempty"` // of the cover photo, so a changed one is loaded again
+	CoverSize int64  `json:"coverSize,omitempty"`
 }
 
 type Store struct{ db *sql.DB }
@@ -23,8 +25,8 @@ func New(db *sql.DB) *Store { return &Store{db: db} }
 
 func (s *Store) Albums(userID int64) ([]Album, error) {
 	rows, err := s.db.Query(`SELECT a.id, a.name, a.created_at, a.cover,
-		(SELECT COUNT(*) FROM album_items i WHERE i.album_id = a.id),
-		COALESCE((SELECT path FROM album_items i WHERE i.album_id = a.id ORDER BY added_at DESC LIMIT 1), '')
+		(SELECT COUNT(*) FROM album_items i WHERE i.album_id = a.id AND i.path LIKE '/%'),
+		COALESCE((SELECT path FROM album_items i WHERE i.album_id = a.id AND i.path LIKE '/%' ORDER BY added_at DESC LIMIT 1), '')
 		FROM albums a WHERE a.user_id = ? ORDER BY a.name COLLATE NOCASE`, userID)
 	if err != nil {
 		return nil, err
@@ -37,7 +39,7 @@ func (s *Store) Albums(userID int64) ([]Album, error) {
 		if err := rows.Scan(&a.ID, &a.Name, &a.CreatedAt, &a.Cover, &a.Count, &last); err != nil {
 			return nil, err
 		}
-		if a.Cover == "" {
+		if !strings.HasPrefix(a.Cover, "/") { // none chosen, or it is in the trash
 			a.Cover = last
 		}
 		out = append(out, a)
@@ -61,8 +63,9 @@ func (s *Store) owns(userID, id int64) bool {
 	return n == 1
 }
 
-func (s *Store) Update(userID, id int64, name, cover string) error {
-	res, err := s.db.Exec(`UPDATE albums SET name=COALESCE(NULLIF(?, ''), name), cover=? WHERE id=? AND user_id=?`, name, cover, id, userID)
+// Update changes the name (unless empty) and the cover (unless nil).
+func (s *Store) Update(userID, id int64, name string, cover *string) error {
+	res, err := s.db.Exec(`UPDATE albums SET name=COALESCE(NULLIF(?, ''), name), cover=COALESCE(?, cover) WHERE id=? AND user_id=?`, name, cover, id, userID)
 	if err != nil {
 		return err
 	}
@@ -89,7 +92,7 @@ func (s *Store) Items(userID, id int64) (string, []string, error) {
 	if err := s.db.QueryRow(`SELECT name FROM albums WHERE id=? AND user_id=?`, id, userID).Scan(&name); err != nil {
 		return "", nil, ErrNotFound
 	}
-	rows, err := s.db.Query(`SELECT path FROM album_items WHERE album_id=? ORDER BY added_at, path`, id)
+	rows, err := s.db.Query(`SELECT path FROM album_items WHERE album_id=? AND path LIKE '/%' ORDER BY added_at, path`, id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -146,8 +149,20 @@ func (s *Store) Move(userID int64, from, to string) {
 	}
 	s.db.Exec(`UPDATE OR REPLACE album_items SET path = ? || substr(path, length(?)+1)
 		WHERE album_id IN (SELECT id FROM albums WHERE user_id=?) AND (path=? OR path LIKE ? ESCAPE '\')`, to, from, userID, from, likePrefix(from))
+	s.db.Exec(`UPDATE albums SET cover = ? || substr(cover, length(?)+1)
+		WHERE user_id=? AND (cover=? OR cover LIKE ? ESCAPE '\')`, to, from, userID, from, likePrefix(from))
 	s.db.Exec(`UPDATE OR REPLACE photo_places SET path = ? || substr(path, length(?)+1)
 		WHERE user_id=? AND (path=? OR path LIKE ? ESCAPE '\')`, to, from, userID, from, likePrefix(from))
+}
+
+// Gone forgets photos that were deleted for good.
+func (s *Store) Gone(userID int64, p string) {
+	if p == "/" || p == "" {
+		return
+	}
+	s.db.Exec(`DELETE FROM album_items WHERE album_id IN (SELECT id FROM albums WHERE user_id=?) AND (path=? OR path LIKE ? ESCAPE '\')`, userID, p, likePrefix(p))
+	s.db.Exec(`UPDATE albums SET cover='' WHERE user_id=? AND (cover=? OR cover LIKE ? ESCAPE '\')`, userID, p, likePrefix(p))
+	s.db.Exec(`DELETE FROM photo_places WHERE user_id=? AND (path=? OR path LIKE ? ESCAPE '\')`, userID, p, likePrefix(p))
 }
 
 // ---- places ----

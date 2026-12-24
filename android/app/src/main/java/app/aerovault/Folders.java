@@ -85,11 +85,13 @@ final class Folders {
     }
 
     /** Uploads one file; returns its path on the server, or null when it is gone. */
-    static String upload(Context c, Uploader up, Item it) throws Uploader.Offline, Uploader.Stop {
+    static String upload(Context c, Uploader up, Item it) throws Uploader.Offline, Uploader.Stop, Uploader.Skip {
         try {
             return up.upload(it.dir, it.name, it.size, it.modified, () -> c.getContentResolver().openInputStream(it.uri), true);
         } catch (java.io.FileNotFoundException | SecurityException e) {
             return null;
+        } catch (Uploader.Skip e) {
+            throw e;
         } catch (IOException e) {
             throw new Uploader.Offline(e);
         }

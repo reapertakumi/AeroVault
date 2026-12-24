@@ -278,7 +278,7 @@ func (s *Server) share(w http.ResponseWriter, r *http.Request) (*shareCtx, bool)
 		jsonErr(w, http.StatusNotFound, "this link does not exist or was turned off")
 		return nil, false
 	}
-	if sh.Expired(time.Now()) {
+	if sh.Expired(time.Now()) && !s.stillLoading(r, sh) {
 		jsonErr(w, http.StatusGone, "this link has expired")
 		return nil, false
 	}
@@ -310,6 +310,53 @@ func (s *Server) share(w http.ResponseWriter, r *http.Request) (*shareCtx, bool)
 		return nil, false
 	}
 	return c, true
+}
+
+// partial remembers who is loading a file of a limited share in parts (a
+// video player, or a download that resumes): all parts within six hours are
+// one download, and the visitor may finish it when it was the last one.
+var partial = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+const partialFor = 6 * time.Hour
+
+func (s *Server) partialKey(r *http.Request, sh *shares.Share) string {
+	p, _ := files.CleanRel(r.URL.Query().Get("path"))
+	return sh.Token + "|" + s.clientIP(r) + "|" + p
+}
+
+// newPart notes a request for part of a file and tells whether it is the
+// first one of that download.
+func (s *Server) newPart(r *http.Request, sh *shares.Share) bool {
+	key, now := s.partialKey(r, sh), time.Now()
+	partial.Lock()
+	defer partial.Unlock()
+	if t, ok := partial.m[key]; ok && now.Sub(t) < partialFor {
+		return false
+	}
+	if len(partial.m) > 10000 {
+		for k, t := range partial.m {
+			if now.Sub(t) >= partialFor {
+				delete(partial.m, k)
+			}
+		}
+	}
+	partial.m[key] = now
+	return true
+}
+
+// stillLoading: the share ran out of downloads (not of time), but this is a
+// further part of one that was counted.
+func (s *Server) stillLoading(r *http.Request, sh *shares.Share) bool {
+	if r.Header.Get("Range") == "" || !strings.HasSuffix(r.URL.Path, "/file") || sh.ExpiresAt > 0 && time.Now().Unix() >= sh.ExpiresAt {
+		return false
+	}
+	partial.Lock()
+	defer partial.Unlock()
+	t, ok := partial.m[s.partialKey(r, sh)]
+	return ok && time.Since(t) < partialFor
 }
 
 // shareSeen throttles "share-open" activity entries to one per visitor and
@@ -442,18 +489,20 @@ func (s *Server) handleShareFile(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
-	// A download counts once: the first range of a file, not every chunk
-	// a video player asks for.
-	rg := r.Header.Get("Range")
-	first := rg == "" || strings.HasPrefix(rg, "bytes=0-")
-	if serveFile(w, r, abs, r.URL.Query().Get("download") == "1") && first && r.Method == http.MethodGet {
-		if c.viewer == nil || c.viewer.ID != c.sh.UserID {
-			s.Shares.Count(c.sh.ID, "downloads")
+	// A download counts once, not every chunk a video player asks for. It
+	// counts before it is sent, or many at the same time would pass the limit.
+	if fi, err := os.Stat(abs); err == nil && !fi.IsDir() && r.Method == http.MethodGet && (c.viewer == nil || c.viewer.ID != c.sh.UserID) {
+		if r.Header.Get("Range") == "" || s.newPart(r, c.sh) {
+			if !s.Shares.TakeDownload(c.sh.ID) {
+				jsonErr(w, http.StatusGone, "this link has expired")
+				return
+			}
 			if r.URL.Query().Get("download") == "1" {
 				s.actFor(c.sh.UserID, r, "share-download", rel, "", 0)
 			}
 		}
 	}
+	serveFile(w, r, abs, r.URL.Query().Get("download") == "1")
 }
 
 // handleShareThumb: GET /api/s/{token}/thumb?path=&s=preview
@@ -516,7 +565,10 @@ func (s *Server) handleShareZip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.viewer == nil || c.viewer.ID != c.sh.UserID {
-		s.Shares.Count(c.sh.ID, "downloads")
+		if !s.Shares.TakeDownload(c.sh.ID) {
+			jsonErr(w, http.StatusGone, "this link has expired")
+			return
+		}
 		s.actFor(c.sh.UserID, r, "share-download", rel, "", 0)
 	}
 	writeZip(w, r, path.Base(rel), []string{filepath.Clean(abs)})
@@ -575,13 +627,21 @@ func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
-	name = freeName(dabs, name)
-	rel := path.Join(drel, name)
-	n, err := s.Files.WriteStream(c.owner.ID, c.root, rel, http.MaxBytesReader(w, r.Body, r.ContentLength))
+	tmp, n, err := s.Files.Spool(http.MaxBytesReader(w, r.Body, r.ContentLength))
 	if err != nil {
-		if abs, e := files.Resolve(c.root, rel); e == nil {
-			os.Remove(abs)
+		fileErr(w, err)
+		return
+	}
+	want, rel := name, ""
+	for range 100 { // someone else may take the free name at the same moment
+		name = freeName(dabs, want)
+		rel = path.Join(drel, name)
+		if err = s.Files.Place(c.owner.ID, c.root, rel, tmp, false); !errors.Is(err, files.ErrExists) {
+			break
 		}
+	}
+	if err != nil {
+		os.Remove(tmp)
 		fileErr(w, err)
 		return
 	}

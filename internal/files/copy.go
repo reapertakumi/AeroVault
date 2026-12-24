@@ -113,6 +113,8 @@ func (s *Service) CopyItem(ctx context.Context, userID int64, root, from, to str
 	if _, err := os.Lstat(tmp); err != nil {
 		return ErrBadPath // a link
 	}
+	s.placing.Lock()
+	defer s.placing.Unlock()
 	if err := os.MkdirAll(filepath.Dir(b), 0o750); err != nil {
 		return err
 	}

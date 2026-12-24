@@ -92,7 +92,7 @@ public class ShareActivity extends Activity {
         if (!to.startsWith("/")) to = "/" + to;
         Prefs.get(this).edit().putString("shareFolder", to).apply();
         Toast.makeText(this, "Uploading to AeroVault…", Toast.LENGTH_SHORT).show();
-        File dir = new File(getCacheDir(), "share/" + System.currentTimeMillis());
+        File dir = new File(getFilesDir(), "share/" + System.currentTimeMillis());
         final String target = to;
         // copy while the permission to read still holds; this screen stays until it is done
         new Thread(() -> {

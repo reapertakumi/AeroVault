@@ -12,6 +12,7 @@ import (
 // handleHashes answers with the content hash (files.ContentHash) of each
 // file asked for, so the browser can check uploads against the originals.
 // POST {"paths": [...]} -> {"items": [{"path","size","hash"} or {"path","missing":true}]}
+// A file that auto-sort has moved since is checked where it is now ("at").
 func (s *Server) handleHashes(w http.ResponseWriter, r *http.Request) {
 	root, ok := s.userRoot(w, r)
 	if !ok {
@@ -29,6 +30,7 @@ func (s *Server) handleHashes(w http.ResponseWriter, r *http.Request) {
 	}
 	type item struct {
 		Path    string `json:"path"`
+		At      string `json:"at,omitempty"`
 		Size    int64  `json:"size"`
 		Hash    string `json:"hash,omitempty"`
 		Missing bool   `json:"missing,omitempty"`
@@ -47,6 +49,17 @@ func (s *Server) handleHashes(w http.ResponseWriter, r *http.Request) {
 				abs, err := files.Resolve(root, p)
 				if err == nil {
 					it.Hash, it.Size, err = s.Hashes.Hash(abs)
+				}
+				if errors.Is(err, fs.ErrNotExist) {
+					if c, e := files.CleanRel(p); e == nil {
+						if to := s.Activity.SortedTo(userFrom(r).ID, c); to != "" {
+							if abs, e := files.Resolve(root, to); e == nil {
+								if h, n, e := s.Hashes.Hash(abs); e == nil {
+									it.At, it.Hash, it.Size, err = to, h, n, nil
+								}
+							}
+						}
+					}
 				}
 				switch {
 				case errors.Is(err, fs.ErrNotExist):

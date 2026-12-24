@@ -83,7 +83,8 @@ func (s *Store) CreateUser(username, password string, admin bool, quota int64) (
 		return nil, err
 	}
 	now := time.Now().Unix()
-	res, err := s.db.Exec(`INSERT INTO users(username,password_hash,is_admin,quota_bytes,created_at) VALUES(?,?,?,?,?)`,
+	res, err := s.db.Exec(`INSERT INTO users(id,username,password_hash,is_admin,quota_bytes,created_at)
+		SELECT last+1,?,?,?,?,? FROM user_ids`,
 		username, h, admin, quota, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -93,6 +94,12 @@ func (s *Store) CreateUser(username, password string, admin bool, quota int64) (
 	}
 	id, _ := res.LastInsertId()
 	return &User{ID: id, Username: username, IsAdmin: admin, QuotaBytes: quota, CreatedAt: now}, nil
+}
+
+// ReserveIDs keeps ids up to last from being given to new users: files of
+// deleted users may still be there under them.
+func (s *Store) ReserveIDs(last int64) {
+	s.db.Exec(`UPDATE user_ids SET last = MAX(last, ?)`, last)
 }
 
 const userCols = `id,username,is_admin,quota_bytes,created_at,totp_secret<>''`

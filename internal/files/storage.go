@@ -53,6 +53,7 @@ type FileInfo struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime"`
+	Starred bool   `json:"starred,omitempty"`
 }
 
 // Breakdown is what a user's files are made of.

@@ -89,17 +89,25 @@ func (s *Server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	restored := []string{}
+	restored, failed := []string{}, 0
+	var first error
 	for _, id := range req.IDs {
 		p, err := s.Trash.Restore(userFrom(r).ID, root, id)
-		if err != nil {
-			trashErr(w, err)
-			return
+		if err != nil { // the others still come back
+			failed++
+			if first == nil {
+				first = err
+			}
+			continue
 		}
 		restored = append(restored, p)
 		s.act(r, "restore", p, "", 0)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"paths": restored})
+	if first != nil && len(restored) == 0 {
+		trashErr(w, first)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paths": restored, "failed": failed})
 }
 
 func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
@@ -107,19 +115,28 @@ func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	n := 0
+	var first error
 	for _, id := range req.IDs {
-		if err := s.Trash.Delete(userFrom(r).ID, id); err != nil {
-			trashErr(w, err)
-			return
+		if err := s.Trash.Delete(userFrom(r).ID, id); err == nil {
+			n++
+		} else if first == nil {
+			first = err
 		}
 	}
-	s.act(r, "purge", "", "", int64(len(req.IDs)))
-	writeJSON(w, http.StatusOK, map[string]int{"deleted": len(req.IDs)})
+	if n > 0 {
+		s.act(r, "purge", "", "", int64(n))
+	}
+	if first != nil && n == 0 {
+		trashErr(w, first)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"deleted": n, "failed": len(req.IDs) - n})
 }
 
 func (s *Server) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
 	n, err := s.Trash.Empty(userFrom(r).ID)
-	if err != nil {
+	if err != nil && n == 0 {
 		trashErr(w, err)
 		return
 	}

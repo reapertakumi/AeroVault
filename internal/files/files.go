@@ -37,6 +37,10 @@ type Service struct {
 
 	counts counter
 
+	// placing is held from checking that a name is free until the file is
+	// there, so two uploads of one name cannot both think it is theirs.
+	placing sync.Mutex
+
 	// Set by NewTrash and NewVersions. Both count toward a user's usage, and
 	// versions keep the old content of files that are replaced.
 	trash    *Trash
@@ -68,13 +72,18 @@ func New(dataDir string) (*Service, error) {
 			return nil, err
 		}
 	}
-	// Leftover temp files from a crash or restart are useless.
+	return s, nil
+}
+
+// CleanTmp removes temp files a crash or restart left behind. Only the server
+// may do this, when it starts: commands run next to it (aerovault backup...)
+// would take away the uploads it is busy with.
+func (s *Service) CleanTmp() {
 	if ents, err := os.ReadDir(s.TmpDir()); err == nil {
 		for _, e := range ents {
 			os.RemoveAll(filepath.Join(s.TmpDir(), e.Name()))
 		}
 	}
-	return s, nil
 }
 
 func (s *Service) FilesDir() string { return filepath.Join(s.dataDir, "files") }
@@ -192,6 +201,8 @@ func (s *Service) Move(root, from, to string) error {
 	if _, err := os.Stat(a); err != nil {
 		return err
 	}
+	s.placing.Lock()
+	defer s.placing.Unlock()
 	if _, err := os.Stat(b); err == nil {
 		return ErrExists
 	}
@@ -302,25 +313,33 @@ func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int6
 	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
 		return 0, err
 	}
-	tmp, err := os.CreateTemp(s.TmpDir(), "put-*")
+	tmp, n, err := s.Spool(r)
 	if err != nil {
-		return 0, err
+		return n, err
 	}
-	n, err := copyBig(tmp, r)
-	if cerr := tmp.Close(); err == nil {
+	if err := s.Place(userID, root, rel, tmp, true); err != nil {
+		os.Remove(tmp)
+		return n, err
+	}
+	return n, nil
+}
+
+// Spool streams r into a temp file on the same disk, for Place. On an error
+// nothing is left behind.
+func (s *Service) Spool(r io.Reader) (tmp string, n int64, err error) {
+	f, err := os.CreateTemp(s.TmpDir(), "put-*")
+	if err != nil {
+		return "", 0, err
+	}
+	n, err = copyBig(f, r)
+	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(tmp.Name())
-		return n, err
+		os.Remove(f.Name())
+		return "", n, err
 	}
-	s.keepVersion(userID, root, rel)
-	if err := os.Rename(tmp.Name(), abs); err != nil {
-		os.Remove(tmp.Name())
-		return n, err
-	}
-	s.InvalidateUsage(userID)
-	return n, nil
+	return f.Name(), n, nil
 }
 
 // Place moves a finished file on the same disk to rel. A file that is there
@@ -330,6 +349,8 @@ func (s *Service) Place(userID int64, root, rel, tmp string, overwrite bool) err
 	if err != nil || abs == filepath.Clean(root) {
 		return ErrBadPath
 	}
+	s.placing.Lock()
+	defer s.placing.Unlock()
 	if fi, err := os.Stat(abs); err == nil && (fi.IsDir() || !overwrite) {
 		return ErrExists
 	}

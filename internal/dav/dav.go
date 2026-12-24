@@ -4,6 +4,7 @@ package dav
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -88,11 +90,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
-	if r.Method == http.MethodPut && u.QuotaBytes > 0 {
-		if err := h.Files.CheckQuota(u.ID, u.QuotaBytes, max(r.ContentLength, 0)); err != nil {
-			http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
-			return
+	if r.Method == http.MethodPut {
+		b := &putBody{ReadCloser: r.Body, left: -1}
+		if u.QuotaBytes > 0 {
+			if err := h.Files.CheckQuota(u.ID, u.QuotaBytes, max(r.ContentLength, 0)); err != nil {
+				http.Error(w, "quota exceeded", http.StatusInsufficientStorage)
+				return
+			}
+			if r.ContentLength < 0 { // size not told: stop when the space runs out
+				used, err := h.Files.Usage(u.ID)
+				if err != nil {
+					http.Error(w, "storage error", http.StatusInternalServerError)
+					return
+				}
+				b.left = max(u.QuotaBytes-used, 0)
+			}
 		}
+		r = r.WithContext(context.WithValue(r.Context(), putKey{}, b))
+		r.Body = b
 	}
 	switch r.Method {
 	case http.MethodPut, http.MethodDelete, "MOVE", "COPY":
@@ -122,18 +137,43 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	fsys := vaultFS{Dir: webdav.Dir(root), trash: h.Trash, versions: h.Versions, userID: u.ID, root: root}
+	fsys := vaultFS{Dir: webdav.Dir(root), files: h.Files, trash: h.Trash, versions: h.Versions, userID: u.ID, root: root}
 
-	// Apps that save by writing a temp file and moving it over the original
-	// would otherwise send the original to the trash: keep it as a version.
-	if (r.Method == "MOVE" || r.Method == "COPY") && h.Versions != nil && r.Header.Get("Overwrite") != "F" {
+	if r.Method == "MOVE" || r.Method == "COPY" {
+		// The library clears the destination before it looks at the source, so
+		// a request that cannot work would take the file there away.
+		src := strings.TrimPrefix(r.URL.Path, Prefix)
+		from, err := files.Resolve(root, src)
+		var fi os.FileInfo
+		if err == nil {
+			fi, err = os.Lstat(from)
+		}
+		if err != nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
 		if d, err := url.Parse(r.Header.Get("Destination")); err == nil && strings.HasPrefix(d.Path, Prefix+"/") {
-			if err := h.Versions.Archive(u.ID, root, strings.TrimPrefix(d.Path, Prefix), false); err != nil {
-				log.Printf("webdav: keep version of %s: %v", d.Path, err)
+			to, err := files.Resolve(root, strings.TrimPrefix(d.Path, Prefix))
+			if err != nil || inside(from, to) || inside(to, from) {
+				http.Error(w, "cannot put a folder into itself", http.StatusForbidden)
+				return
 			}
+			if fi, err := os.Stat(filepath.Dir(to)); err != nil || !fi.IsDir() {
+				http.Error(w, "the destination folder does not exist", http.StatusConflict)
+				return
+			}
+		}
+		// Apps that save by writing a temp file and moving it over the original
+		// would otherwise send the original to the trash: keep it as a version.
+		if h.Versions != nil && fi.Mode().IsRegular() {
+			r = r.WithContext(context.WithValue(r.Context(), replaceKey{}, r.Method))
+		}
+		if r.Header.Get("Overwrite") == "" { // the default, which the library does not know for MOVE
+			r.Header.Set("Overwrite", "T")
 		}
 	}
 	sw := &statusWriter{ResponseWriter: w}
+	sw.put, _ = r.Context().Value(putKey{}).(*putBody)
 	if r.Method == "PROPFIND" {
 		r = r.WithContext(context.WithValue(r.Context(), listingKey{}, true))
 	}
@@ -209,19 +249,119 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // macOS and Windows scatter around are deleted outright.
 type vaultFS struct {
 	webdav.Dir
+	files    *files.Service
 	trash    *files.Trash
 	versions *files.Versions
 	userID   int64
 	root     string
 }
 
-// OpenFile: a PUT opens the file with O_TRUNC and writes into it, so move the
-// old content away first.
-func (t vaultFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
-	if flag&os.O_TRUNC != 0 && t.versions != nil {
-		if err := t.versions.Archive(t.userID, t.root, name, false); err != nil {
-			log.Printf("webdav: keep version of %s: %v", name, err)
+type (
+	putKey     struct{} // the *putBody of a PUT
+	replaceKey struct{} // the method, when a MOVE or COPY puts a file somewhere
+)
+
+// inside reports whether p is somewhere below dir.
+func inside(p, dir string) bool { return strings.HasPrefix(p, dir+string(filepath.Separator)) }
+
+var errFull = errors.New("quota exceeded")
+
+// putBody notices when an upload was cut off, or grows past the space left
+// (left is -1 when there is no limit).
+type putBody struct {
+	io.ReadCloser
+	left int64
+	err  error
+	done bool
+}
+
+func (b *putBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.left >= 0 {
+		if b.left -= int64(n); b.left < 0 {
+			b.left, err = 0, errFull
 		}
+	}
+	switch err {
+	case nil:
+	case io.EOF:
+		b.done = true
+	default:
+		b.err = err
+	}
+	return n, err
+}
+
+// newFile is a file being written. It takes its place, with the old content
+// kept as a version, when it is closed after a complete upload; one that was
+// cut off never shows up.
+type newFile struct {
+	*os.File
+	t    vaultFS
+	name string
+	body *putBody
+	err  error
+}
+
+func (f *newFile) Write(p []byte) (int, error) {
+	n, err := f.File.Write(p)
+	if err != nil {
+		f.err = err
+	}
+	return n, err
+}
+
+// ReadFrom hides os.File's, which would skip Write.
+func (f *newFile) ReadFrom(r io.Reader) (int64, error) {
+	return io.CopyBuffer(struct{ io.Writer }{f}, struct{ io.Reader }{r}, make([]byte, 256<<10))
+}
+
+func (f *newFile) Close() error {
+	err := f.File.Close()
+	if f.err != nil {
+		err = f.err
+	}
+	if err == nil && f.body != nil && (f.body.err != nil || !f.body.done) {
+		err = errors.New("upload cut off")
+		if f.body.err != nil {
+			err = f.body.err
+		}
+	}
+	if err == nil {
+		os.Chmod(f.File.Name(), 0o640)
+		err = f.t.files.Place(f.t.userID, f.t.root, f.name, f.File.Name(), true)
+	}
+	if err != nil {
+		os.Remove(f.File.Name())
+	}
+	return err
+}
+
+func (t vaultFS) create(ctx context.Context, name string) (webdav.File, error) {
+	abs, err := files.Resolve(t.root, name)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(filepath.Dir(abs)); err != nil {
+		return nil, err
+	} else if !fi.IsDir() {
+		return nil, os.ErrNotExist
+	}
+	if fi, err := os.Stat(abs); err == nil && fi.IsDir() {
+		return nil, os.ErrExist
+	}
+	f, err := os.CreateTemp(t.files.TmpDir(), "dav-*")
+	if err != nil {
+		return nil, err
+	}
+	b, _ := ctx.Value(putKey{}).(*putBody)
+	return &newFile{File: f, t: t, name: name, body: b}, nil
+}
+
+// OpenFile: PUT, COPY and LOCK open a file to write with O_TRUNC.
+func (t vaultFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
+	if flag&os.O_TRUNC != 0 {
+		return t.create(ctx, name)
 	}
 	f, err := t.Dir.OpenFile(ctx, name, flag, perm)
 	if err != nil {
@@ -287,6 +427,17 @@ func (t vaultFS) RemoveAll(ctx context.Context, name string) error {
 		strings.EqualFold(base, "Thumbs.db") || strings.EqualFold(base, "desktop.ini") {
 		return t.Dir.RemoveAll(ctx, name)
 	}
+	// A file that another one is about to replace stays until that happens, so
+	// it is never gone when the MOVE or COPY fails; its content is kept as a
+	// version (for COPY by newFile). Without versions it goes to the trash.
+	if m, _ := ctx.Value(replaceKey{}).(string); m != "" && t.versions.Retention(t.userID).Mode != files.ModeOff {
+		if fi, err := t.Dir.Stat(ctx, name); err == nil && fi.Mode().IsRegular() {
+			if m == "MOVE" {
+				return t.versions.Archive(t.userID, t.root, name, true)
+			}
+			return nil
+		}
+	}
 	if _, err := t.trash.Move(t.userID, t.root, name); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return os.ErrNotExist
@@ -300,9 +451,13 @@ func (t vaultFS) RemoveAll(ctx context.Context, name string) error {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	put    *putBody
 }
 
 func (w *statusWriter) WriteHeader(code int) {
+	if w.put != nil && w.put.err == errFull {
+		code = http.StatusInsufficientStorage
+	}
 	if w.status == 0 {
 		w.status = code
 	}

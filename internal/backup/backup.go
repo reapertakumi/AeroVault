@@ -99,6 +99,12 @@ func (m *Manager) end() {
 	debug.FreeOSMemory() // a backup walks every file; give that memory back
 }
 
+// Interrupted marks backups that a crash or restart cut off as failed. Call it
+// when the server starts.
+func (m *Manager) Interrupted() {
+	m.DB.Exec(`UPDATE backups SET status='failed', finished_at=?, error='AeroVault stopped during this backup' WHERE status='running'`, time.Now().Unix())
+}
+
 // Run takes a snapshot now. It returns ErrBusy if one is already in progress.
 func (m *Manager) Run(ctx context.Context) (string, error) {
 	if !m.begin("backing up") {

@@ -152,6 +152,16 @@ func (st *Store) Update(userID, id int64, canWrite bool, expiresAt, maxDownloads
 	return nil
 }
 
+// TakeDownload counts one download, unless the limit is already reached.
+func (st *Store) TakeDownload(id int64) bool {
+	res, err := st.db.Exec(`UPDATE shares SET downloads = downloads + 1, last_access = ? WHERE id = ? AND (max_downloads = 0 OR downloads < max_downloads)`, time.Now().Unix(), id)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
+}
+
 // Count adds to a share's counters ("views", "downloads" or "uploads").
 func (st *Store) Count(id int64, field string) {
 	switch field {

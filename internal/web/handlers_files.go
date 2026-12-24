@@ -90,8 +90,10 @@ func serveFile(w http.ResponseWriter, r *http.Request, abs string, download bool
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Content-Disposition", contentDisposition(kind, fi.Name()))
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("X-AV-Version", fileVersion(fi))     // the editor sends it back on save
-	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range + resume + ETag-ish via Last-Modified
+	w.Header().Set("X-AV-Version", fileVersion(fi)) // the editor sends it back on save
+	// Not only the date: a file replaced by one with the same date is another.
+	w.Header().Set("ETag", `"`+fileVersion(fi)+"-"+strconv.FormatInt(addedTime(fi), 36)+`"`)
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range, resume and "not modified"
 	return true
 }
 
@@ -131,7 +133,16 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request) {
 		fileErr(w, err)
 		return
 	}
-	n, err := s.Files.WriteStream(u.ID, root, rel, r.Body)
+	if c, err := files.CleanRel(rel); err != nil || c == "/" {
+		fileErr(w, files.ErrBadPath)
+		return
+	}
+	tmp, n, err := s.Files.Spool(r.Body)
+	if err == nil {
+		if err = s.Files.Place(u.ID, root, rel, tmp, r.URL.Query().Get("overwrite") == "1"); err != nil {
+			os.Remove(tmp)
+		}
+	}
 	if err != nil {
 		fileErr(w, err)
 		return
@@ -289,11 +300,21 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r)
+	// One that can't be deleted does not stop the others: they are listed in
+	// "failed", and only when nothing worked it is an error.
+	var first error
+	failed := []string{}
+	fail := func(p string, err error) {
+		failed = append(failed, p)
+		if first == nil {
+			first = err
+		}
+	}
 	if r.URL.Query().Get("forever") == "1" {
 		for _, p := range req.Paths {
 			if err := s.Files.Delete(u.ID, root, p); err != nil {
-				fileErr(w, err)
-				return
+				fail(p, err)
+				continue
 			}
 			if c, err := files.CleanRel(p); err == nil {
 				s.Styles.Delete(u.ID, c)
@@ -303,23 +324,34 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 				if s.Tags != nil {
 					s.Tags.Gone(u.ID, c)
 				}
+				if s.Photos != nil {
+					s.Photos.Gone(u.ID, c)
+				}
 			}
 			s.act(r, "delete", p, "", 0)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"trashed": []files.TrashItem{}})
+		if first != nil && len(failed) == len(req.Paths) {
+			fileErr(w, first)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"trashed": []files.TrashItem{}, "failed": failed})
 		return
 	}
 	trashed := []files.TrashItem{}
 	for _, p := range req.Paths {
 		it, err := s.Trash.Move(u.ID, root, p)
 		if err != nil {
-			fileErr(w, err)
-			return
+			fail(p, err)
+			continue
 		}
 		trashed = append(trashed, *it)
 		s.act(r, "trash", p, "", it.Size)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trashed": trashed})
+	if first != nil && len(trashed) == 0 {
+		fileErr(w, first)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trashed": trashed, "failed": failed})
 }
 
 // handleZip streams a folder (?path=) or a selection (?p=...&p=...) as an

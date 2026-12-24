@@ -41,6 +41,18 @@ public class ShareWorker extends Worker {
         WorkManager.getInstance(c).enqueue(w);
     }
 
+    private static android.content.SharedPreferences waiting(Context c) {
+        return c.getSharedPreferences("shareWaiting", Context.MODE_PRIVATE);
+    }
+
+    /** Sends what had to wait for the user (signed out, storage full). */
+    static synchronized void resume(Context c) {
+        for (java.util.Map.Entry<String, ?> e : waiting(c).getAll().entrySet()) {
+            waiting(c).edit().remove(e.getKey()).apply();
+            enqueue(c, new File(e.getKey()), String.valueOf(e.getValue()));
+        }
+    }
+
     @NonNull
     @Override
     public ForegroundInfo getForegroundInfo() {
@@ -69,7 +81,8 @@ public class ShareWorker extends Worker {
         } catch (Exception ignored) { // not allowed from the background: upload anyway
         }
         Uploader up = new Uploader(c, this::isStopped);
-        int done = 0;
+        int done = 0, refused = 0;
+        String why = "";
         try {
             up.signedIn();
             for (File f : files) {
@@ -77,7 +90,10 @@ public class ShareWorker extends Worker {
                 try {
                     up.upload(to, f.getName(), f.length(), 0, () -> new FileInputStream(f));
                 } catch (java.io.FileNotFoundException e) {
-                    // gone from the cache: skip
+                    // gone: skip
+                } catch (Uploader.Skip e) {
+                    refused++;
+                    why = f.getName() + ": " + e.getMessage();
                 } catch (IOException e) {
                     throw new Uploader.Offline(e);
                 }
@@ -94,12 +110,17 @@ public class ShareWorker extends Worker {
             }
             return Result.retry();
         } catch (Uploader.Stop e) {
-            done(c, "Upload stopped", e.getMessage(), false);
-            deleteAll(dir);
+            // the files stay on the phone; they are sent when the app is opened again
+            waiting(c).edit().putString(dir.getAbsolutePath(), to).apply();
+            done(c, "Upload waits for you", e.getMessage() + " What you shared is kept and uploaded after that, when you open the app.", false);
             return Result.failure();
         }
         deleteAll(dir);
-        int n = files.length;
+        int n = files.length - refused;
+        if (refused > 0) {
+            done(c, refused + (refused == 1 ? " file" : " files") + " could not be uploaded", why + (n > 0 ? " (" + n + " uploaded to " + to + ")" : ""), false);
+            return Result.success();
+        }
         done(c, n == 1 ? "Uploaded to AeroVault" : "Uploaded " + n + " files to AeroVault", "In " + to, true);
         return Result.success();
     }

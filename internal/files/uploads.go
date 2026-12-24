@@ -151,26 +151,12 @@ func (u *Uploads) Finish(up *Upload, root string, overwrite bool) error {
 	if received != up.Size {
 		return ErrIncomplete
 	}
-	abs, err := Resolve(root, up.Path)
-	if err != nil || abs == filepath.Clean(root) {
-		return ErrBadPath
-	}
-	if fi, err := os.Stat(abs); err == nil {
-		if fi.IsDir() || !overwrite {
-			return ErrExists
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
-		return err
-	}
-	u.svc.keepVersion(up.UserID, root, up.Path)
-	if err := os.Rename(up.tmp, abs); err != nil {
+	if err := u.svc.Place(up.UserID, root, up.Path, up.tmp, overwrite); err != nil {
 		return err
 	}
 	u.mu.Lock()
 	delete(u.m, up.ID)
 	u.mu.Unlock()
-	u.svc.InvalidateUsage(up.UserID)
 	return nil
 }
 

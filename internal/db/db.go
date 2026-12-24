@@ -257,6 +257,20 @@ var migrations = []string{
 		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 		enabled INTEGER NOT NULL DEFAULT 0
 	);`,
+	// v15: a deleted user's id is never given to a new user, who would get
+	// the old one's activity, tags and kept files with it
+	`CREATE TABLE user_ids(last INTEGER NOT NULL);
+	INSERT INTO user_ids SELECT MAX(
+		COALESCE((SELECT MAX(id) FROM users), 0), COALESCE((SELECT MAX(user_id) FROM activity), 0),
+		COALESCE((SELECT MAX(user_id) FROM file_tags), 0), COALESCE((SELECT MAX(user_id) FROM photo_places), 0),
+		COALESCE((SELECT MAX(user_id) FROM content_docs), 0));
+	CREATE TRIGGER user_ids_used AFTER INSERT ON users BEGIN
+		UPDATE user_ids SET last = MAX(last, NEW.id);
+	END;
+	CREATE TRIGGER users_gone AFTER DELETE ON users BEGIN
+		DELETE FROM photo_places WHERE user_id = OLD.id;
+		DELETE FROM file_tags WHERE user_id = OLD.id;
+	END;`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

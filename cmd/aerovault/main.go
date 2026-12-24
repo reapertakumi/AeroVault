@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -148,12 +149,29 @@ func main() {
 		fmt.Println("restored into", os.Args[2], "- stop AeroVault, then put aerovault.db and files/ into the data folder")
 		return
 	case "backup":
+		bm.AfterRun = nil // here it must be waited for
 		name, err := bm.Run(context.Background())
 		if err != nil {
 			log.Fatal(err)
 		}
 		fmt.Println("snapshot", name)
+		if off.Get().Enabled {
+			if err := off.Sync(context.Background(), filepath.Join(cfg.BackupDir, name)); err != nil {
+				log.Fatal("off-site copy: ", err)
+			}
+			fmt.Println("off-site copy up to date")
+		}
 		return
+	}
+
+	fsvc.CleanTmp()
+	bm.Interrupted()
+	if dirs, err := os.ReadDir(fsvc.FilesDir()); err == nil {
+		for _, d := range dirs { // files kept from deleted users
+			if id, err := strconv.ParseInt(d.Name(), 10, 64); err == nil {
+				store.ReserveIDs(id)
+			}
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -44,6 +44,12 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - Replacing files that are already there is much faster: each file is sent once (it used to be sent, refused, then sent again)
 - Enter creates the folder or file in *New folder* and the other small dialogs; menus close when you click anywhere else
 - On phones, the ⋮ button of each file in a list is next to the file again (it could end up in a corner of the page)
+- Fixed, **files that could get lost**: restoring the oldest version of a file deleted it; a WebDAV move or copy that failed took the file at the destination away, and an upload that was cut off left half a file; two uploads of one name to a share link could replace each other; `aerovault backup`, `create-admin` and `reset-password` broke uploads that were running
+- Fixed, **off-site copy**: after changing the bucket or folder, files already sent to the old one were left out; changing the passphrase never worked (now a new copy is made, and the old one is removed when it is complete); `aerovault backup` makes the off-site copy too; a connection that hangs is given up after 5 minutes
+- Fixed: a new user could get the id of a deleted one, and with it the old activity, tags and kept files
+- Fixed: stars and album photos follow a file to the trash and back; albums count only photos that are there and keep their cover; the star is right in Photos, albums, search and on the map; the map no longer misses photos
+- Fixed: deleting or restoring several items goes on when one fails, and offers *Undo*; *Upload again* finds files that auto-sort has moved; lists no longer show old or double entries when you switch quickly; a photo replaced by one with the same date shows the new picture
+- Fixed: download limits of share links also count downloads in parts; the storage limit holds for WebDAV uploads of unknown size; thumbnails nobody needs are removed; a backup cut off by a restart is shown as failed; passkeys are named in the sign-in history; your own name in the title of share pages
 
 ### Android app
 - **New colours** to match the web app, and *Add → Take a photo*
@@ -52,6 +58,8 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 - **Home-screen widget** with the backup status and a *Back up now* button
 - **Check for app update works**: it always says what it found, and downloads and installs the new app itself. Apps from the main and experimental builds look for newer ones of the same kind
 - **Back** closes what is on top first (a menu, a dialog, a photo) and only then goes a page back. Videos can fill the screen, the bars take the theme's colours, and Photo backup, Connect, On this phone and Share look like the rest of the app
+- Fixed: a photo AeroVault refuses no longer holds up all the others; files shared to AeroVault are kept when you are signed out or the storage is full, and sent when you open the app again; downloads go on after the app is closed, with their progress in a notification; one file that fails no longer stops the other kept files; the backup status no longer gets stuck
+- When you connect to another address, the app asks whether it is a different AeroVault, and then uploads your photos there too
 
 ## [1.0.0] - 2026-12-08
 

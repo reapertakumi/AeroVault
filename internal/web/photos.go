@@ -15,10 +15,49 @@ import (
 // ---- albums ----
 
 func (s *Server) handleAlbums(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Photos.Albums(userFrom(r).ID)
+	u := userFrom(r)
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.Photos.Albums(u.ID)
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, "database error")
 		return
+	}
+	// Count and show only photos that are still there: they can also be
+	// deleted in ways AeroVault is not told about.
+	there := func(p string) os.FileInfo {
+		abs, err := files.Resolve(root, p)
+		if err != nil {
+			return nil
+		}
+		fi, err := os.Stat(abs)
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil
+		}
+		return fi
+	}
+	for i := range list {
+		a := &list[i]
+		_, paths, err := s.Photos.Items(u.ID, a.ID)
+		if err != nil {
+			continue
+		}
+		last := ""
+		a.Count = 0
+		for _, p := range paths {
+			if there(p) != nil {
+				a.Count++
+				last = p
+			}
+		}
+		if there(a.Cover) == nil {
+			a.Cover = last
+		}
+		if fi := there(a.Cover); fi != nil {
+			a.CoverTime, a.CoverSize = fi.ModTime().Unix(), fi.Size()
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"albums": list})
 }
@@ -70,8 +109,8 @@ func (s *Server) handleAlbumUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name  string `json:"name"`
-		Cover string `json:"cover"`
+		Name  string  `json:"name"`
+		Cover *string `json:"cover"` // missing: keep the one it has
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -119,6 +158,7 @@ func (s *Server) handleAlbum(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	stars, _ := s.Styles.Starred(u.ID)
 	items := []found{}
 	for _, p := range paths {
 		abs, err := files.Resolve(root, p)
@@ -129,7 +169,7 @@ func (s *Server) handleAlbum(w http.ResponseWriter, r *http.Request) {
 		if err != nil || fi.IsDir() {
 			continue
 		}
-		items = append(items, found{Path: p, Name: path.Base(p), Size: fi.Size(), MTime: fi.ModTime().Unix(), Kind: thumbs.Kind(p)})
+		items = append(items, found{Starred: stars[p].Starred, Path: p, Name: path.Base(p), Size: fi.Size(), MTime: fi.ModTime().Unix(), Kind: thumbs.Kind(p)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "name": name, "items": items})
 }
@@ -164,6 +204,9 @@ type placed struct {
 	Lat   float64 `json:"lat"`
 	Lon   float64 `json:"lon"`
 	Taken int64   `json:"taken,omitempty"`
+	Size  int64   `json:"size"`
+
+	Starred bool `json:"starred,omitempty"`
 }
 
 func hasEXIF(name string) bool {
@@ -189,6 +232,12 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		sem   = make(chan struct{}, 4)
 		total int
 	)
+	stars, _ := s.Styles.Starred(u.ID)
+	put := func(f found, p photos.Place) {
+		mu.Lock()
+		defer mu.Unlock()
+		out = append(out, placed{f.Path, f.Name, f.MTime, p.Lat, p.Lon, p.Taken, f.Size, stars[f.Path].Starred})
+	}
 	if !s.walkUser(w, r, func(f found) bool {
 		if f.IsDir || !hasEXIF(f.Name) {
 			return true
@@ -196,7 +245,7 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		total++
 		if p, ok := s.Photos.CachedPlace(u.ID, f.Path, f.Size, f.MTime); ok {
 			if p.HasGPS {
-				out = append(out, placed{f.Path, f.Name, f.MTime, p.Lat, p.Lon, p.Taken})
+				put(f, p)
 			}
 			return true
 		}
@@ -215,9 +264,7 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 			}
 			s.Photos.SavePlace(u.ID, f.Path, f.Size, f.MTime, p)
 			if p.HasGPS {
-				mu.Lock()
-				out = append(out, placed{f.Path, f.Name, f.MTime, p.Lat, p.Lon, p.Taken})
-				mu.Unlock()
+				put(f, p)
 			}
 		}(f)
 		return true

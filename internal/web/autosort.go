@@ -87,7 +87,7 @@ func (s *Server) sortOne(userID int64, r autosort.Rule, rel string) string {
 	s.moveStyles(userID, rel, to)
 	s.Rules.Moved(r.ID)
 	if s.Activity != nil {
-		s.Activity.Add(activity.Entry{UserID: userID, Action: "move", Path: rel, To: to, Size: fi.Size(), Device: "Auto-sort"})
+		s.Activity.Add(activity.Entry{UserID: userID, Action: "move", Path: rel, To: to, Size: fi.Size(), Device: activity.AutoSort})
 	}
 	return to
 }

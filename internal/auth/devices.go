@@ -177,7 +177,7 @@ func (s *Store) LoginHistory(userID int64, limit int) ([]LoginEvent, error) {
 // newest one: what happened while the user was away.
 func (s *Store) FailedSinceLastLogin(userID int64) int {
 	var since int64
-	s.db.QueryRow(`SELECT at FROM login_events WHERE user_id=? AND ok=1 AND method IN ('web','2fa') ORDER BY id DESC LIMIT 1 OFFSET 1`, userID).Scan(&since)
+	s.db.QueryRow(`SELECT at FROM login_events WHERE user_id=? AND ok=1 AND method IN ('web','2fa','passkey') ORDER BY id DESC LIMIT 1 OFFSET 1`, userID).Scan(&since)
 	var n int
 	s.db.QueryRow(`SELECT COUNT(*) FROM login_events WHERE user_id=? AND ok=0 AND at>=?`, userID, since).Scan(&n)
 	return n

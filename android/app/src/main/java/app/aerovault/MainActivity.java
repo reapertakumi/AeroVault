@@ -173,6 +173,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                String path = Uri.parse(url).getPath();
+                if (path != null && !path.startsWith("/login")) ShareWorker.resume(getApplicationContext());
             }
         });
 
@@ -221,7 +223,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Use Copy for this one: the app cannot save it as a file.", Toast.LENGTH_LONG).show();
                 return;
             }
-            Downloads.start(getApplicationContext(), url, disposition, mime);
+            DownloadWorker.start(getApplicationContext(), url, disposition, mime);
             Toast.makeText(this, "Downloading…", Toast.LENGTH_SHORT).show();
         });
     }

@@ -62,7 +62,8 @@
   const ext = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
   const filesHash = (p) => '#/files' + p.split('/').map(q).join('/');
   const contentURL = (p, dl) => '/api/files/content?' + (dl ? 'download=1&' : '') + 'path=' + q(p);
-  const thumbURL = (p, mtime, preview) => `/api/thumb?path=${q(p)}&v=${mtime}${preview ? '&s=preview' : ''}`;
+  // f: {mtime, size}. The size is in there because a replaced photo can keep its date.
+  const thumbURL = (p, f, preview) => `/api/thumb?path=${q(p)}&v=${f.mtime}-${f.size || 0}${preview ? '&s=preview' : ''}`;
 
   function fmtSize(n) {
     if (!n) return '0 B';
@@ -194,6 +195,14 @@
     if (!r.ok) throw new Error(data.error || r.statusText);
     return data;
   }
+
+  // An error nobody handled still says something. Cancelled requests and
+  // interrupted videos are not errors.
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason;
+    if (!r || r instanceof DOMException || r.message === 'not logged in') return;
+    toast(r instanceof TypeError && /fetch|network|load failed/i.test(r.message) ? 'AeroVault can’t be reached right now.' : r.message || 'Something went wrong', true);
+  });
 
   // fields: [{id, label, type, value, options}] -> resolves to values or null
   function modal({ title, text = '', fields = [], ok = 'OK', danger = false }) {
@@ -570,7 +579,7 @@
     catch (e) { toast(e.message, true); if (cwd !== '/') location.hash = '#/files/'; return; }
     if (seq !== loadSeq) return;
     entries = data.entries;
-    if (filesKey() === drawnKey && !$('items').querySelector('.sel')) return; // back on the same page: it is already there
+    if (filesKey() === drawnKey && !$('items').querySelector('.sel')) return updateSelbar(); // back on the same page: it is already there
     const nd = entries.filter((f) => f.isDir).length, nf = entries.length - nd;
     $('folder-count').textContent = [nd && `${nd.toLocaleString()} folder${nd === 1 ? '' : 's'}`, nf && `${nf.toLocaleString()} file${nf === 1 ? '' : 's'}`].filter(Boolean).join(', ');
     renderFiles();
@@ -649,13 +658,13 @@
       const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
       img.onload = () => img.classList.add('ok');
       img.onerror = () => { img.remove(); queuePoster(p, f, container); };
-      img.src = thumbURL(p, f.mtime);
+      img.src = thumbURL(p, f);
       container.append(img);
       return;
     }
     if (k !== 'image') return;
     let src = null;
-    if (THUMBABLE.includes(e)) src = thumbURL(p, f.mtime);
+    if (THUMBABLE.includes(e)) src = thumbURL(p, f);
     else if (BROWSER_IMG.includes(e) && f.size < 15e6) src = contentURL(p);
     if (!src) return;
     const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
@@ -1076,7 +1085,9 @@
     catch (e) { toast(e.message, true); refreshCurrent(); loadMe(); return false; }
     for (const p of paths) selected.delete(p);
     const ids = (d.trashed || []).map((t) => t.id);
-    toast(paths.length === 1 ? `Moved "${base(paths[0])}" to trash` : `Moved ${paths.length} items to trash`, false,
+    const bad = d.failed || [], n = ids.length;
+    toast((paths.length === 1 ? `Moved "${base(paths[0])}" to trash` : `Moved ${n} item${n === 1 ? '' : 's'} to trash`)
+      + (bad.length ? `. ${bad.length === 1 ? `"${base(bad[0])}"` : bad.length + ' items'} could not be deleted.` : ''), bad.length > 0,
       ids.length && { label: 'Undo', run: () => restoreTrash(ids, true) });
     refreshCurrent();
     loadMe();
@@ -1087,7 +1098,8 @@
     try { d = await api('POST', '/api/trash/restore', { ids }); } catch (e) { return toast(e.message, true); }
     const renamed = (d.paths || []).filter((p) => / \(restored( \d+)?\)(\.[^/]*)?$/.test(p));
     toast(renamed.length ? `Restored as "${base(renamed[0])}"${renamed.length > 1 ? ` and ${renamed.length - 1} more` : ''}` :
-      undo ? 'Restored' : `Restored ${ids.length} item${ids.length > 1 ? 's' : ''}`);
+      d.failed ? `Restored ${d.paths.length} of ${ids.length} items. The others are no longer in the trash.` :
+        undo ? 'Restored' : `Restored ${ids.length} item${ids.length > 1 ? 's' : ''}`, !!d.failed);
     if (view === 'trash') loadTrash(); else refreshCurrent();
     loadMe();
   }
@@ -1151,19 +1163,20 @@
     $('picker-title').textContent = `Move ${paths.length === 1 ? '"' + base(paths[0]) + '"' : paths.length + ' items'} to`;
     $('picker').returnValue = '';
     $('picker').showModal();
-    await pickerGo(view === 'files' ? cwd : '/');
     $('picker').addEventListener('close', () => {
       if ($('picker').returnValue !== 'ok') return;
       const valid = pickerMoving.filter((p) => parent(p) !== pickerPath && pickerPath !== p && !pickerPath.startsWith(p + '/'));
       if (!valid.length) return toast('Choose a different folder', true);
       moveTo(valid, pickerPath);
     }, { once: true });
+    await pickerGo(view === 'files' ? cwd : '/');
   }
   async function pickerGo(p) {
     pickerPath = p;
     renderCrumbs($('picker-crumbs'), p, pickerGo);
     let data;
     try { data = await api('GET', '/api/files?path=' + q(p)); } catch (e) { return toast(e.message, true); }
+    if (pickerPath !== p) return; // went on to another folder
     const dirs = sorted(data.entries.filter((f) => f.isDir));
     const list = $('picker-list');
     list.replaceChildren(...dirs.map((f) => {
@@ -1428,9 +1441,9 @@
     const blob = await grabFrame(contentURL(p));
     if (!blob) return;
     const img = el('img', { alt: '', draggable: 'false', 'data-of': p, 'data-v': f.mtime });
-    img.onload = () => img.classList.add('ok');
-    img.src = URL.createObjectURL(blob);
-    if (container.isConnected) container.append(img);
+    const url = URL.createObjectURL(blob);
+    img.onload = () => { img.classList.add('ok'); URL.revokeObjectURL(url); };
+    if (container.isConnected) { img.src = url; container.append(img); } else URL.revokeObjectURL(url);
     savePoster(p, blob);
   }
   // Posters for uploaded videos come from the file still on this device, so
@@ -1593,15 +1606,24 @@
     swap();
     go('photos', early, { onScreen: late });
   }
+  // latest() numbers the requests of a list: an answer that comes after a newer
+  // one was asked for is dropped, or it would show old entries again.
+  const asked = {};
+  function latest(what) {
+    const n = asked[what] = (asked[what] || 0) + 1;
+    return () => asked[what] === n;
+  }
   async function loadAlbums() {
     document.title = 'Albums · ' + window.avTheme.name();
+    const mine = latest('albums');
     let d;
     try { d = await api('GET', '/api/albums'); } catch (e) { return toast(e.message, true); }
+    if (!mine() || location.hash !== '#/photos/albums') return;
     $('photos-count').textContent = `${d.albums.length} album${d.albums.length === 1 ? '' : 's'}`;
     $('albums-empty').classList.toggle('hidden', d.albums.length > 0);
     $('albums').replaceChildren(...d.albums.map((a) => {
       const cover = el('div', { class: 'ph' }, icon('book-image'));
-      if (a.cover) addPreview(cover, { name: base(a.cover), mtime: 0, size: 0 }, a.cover);
+      if (a.cover) addPreview(cover, { name: base(a.cover), mtime: a.coverTime || 0, size: a.coverSize || 0 }, a.cover);
       return el('a', { class: 'album', href: '#/photos/albums/' + a.id }, cover,
         el('div', { class: 'name' }, a.name), el('div', { class: 'muted small' }, `${a.count} item${a.count === 1 ? '' : 's'}`));
     }));
@@ -1639,9 +1661,10 @@
     } catch (e) { toast(e.message, true); }
   }
   async function loadAlbum(id) {
+    const mine = latest('album');
     let d;
     try { d = await api('GET', '/api/albums/' + id); } catch (e) { toast(e.message, true); location.hash = '#/photos/albums'; return; }
-    if (location.hash !== '#/photos/albums/' + id) return; // left meanwhile
+    if (!mine() || location.hash !== '#/photos/albums/' + id) return; // left meanwhile
     albumNow = d;
     document.title = d.name + ' · ' + window.avTheme.name();
     $('photos-title').textContent = d.name;
@@ -1655,7 +1678,7 @@
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [
           ...photoMenu(m),
-          { icon: 'image', label: 'Use as cover', run: async () => { await api('POST', '/api/albums/' + id, { cover: m.path }).catch((err) => toast(err.message, true)); toast('Cover set'); } },
+          { icon: 'image', label: 'Use as cover', run: async () => { try { await api('POST', '/api/albums/' + id, { cover: m.path }); toast('Cover set'); } catch (err) { toast(err.message, true); } } },
           '-',
           { icon: 'x', label: 'Remove from album', run: async () => {
             try { await api('POST', `/api/albums/${id}/items`, { paths: [m.path], remove: true }); loadAlbum(id); } catch (err) { toast(err.message, true); }
@@ -1786,7 +1809,7 @@
         const top = c.items[0];
         const m = el('button', { class: 'map-pin', title: c.items.length > 1 ? `${c.items.length} photos` : top.name });
         m.style.transform = `translate(${c.x - 28}px, ${c.y - 64}px)`;
-        const img = el('img', { alt: '', draggable: 'false', src: thumbURL(top.path, top.mtime) });
+        const img = el('img', { alt: '', draggable: 'false', src: thumbURL(top.path, top) });
         m.append(img);
         if (c.items.length > 1) m.append(el('span', { class: 'map-count' }, String(c.items.length)));
         m.onclick = (e) => { e.stopPropagation(); if (!st.moved) openViewer(c.items, 0); };
@@ -2046,7 +2069,7 @@
       shape(node, i.naturalWidth, i.naturalHeight, small && Math.max(i.naturalWidth, i.naturalHeight) >= 480 ? 0 : i.naturalWidth);
     };
     if (thumb) under(thumb);
-    else if (small) { const t = new Image(); t.onload = () => under(t); t.src = thumbURL(p, f.mtime); }
+    else if (small) { const t = new Image(); t.onload = () => under(t); t.src = thumbURL(p, f); }
     node.onload = () => {
       node._sharp = true;
       const w = node.naturalWidth, h = node.naturalHeight;
@@ -2069,7 +2092,7 @@
       if (node.isConnected) node.replaceWith(card);
       if (vMedia === node) { land(); vMedia = card; zoomStart(null); }
     };
-    node.src = small ? thumbURL(p, f.mtime, true) : contentURL(p);
+    node.src = small ? thumbURL(p, f, true) : contentURL(p);
     return node;
   }
   function renderViewer(thumb) {
@@ -2104,7 +2127,7 @@
     }
     peek = null;
     if (k === 'video') {
-      node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumb ? thumb.currentSrc || thumb.src : thumbURL(p, f.mtime) });
+      node = el('video', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumb ? thumb.currentSrc || thumb.src : thumbURL(p, f) });
       if (thumb) shape(node, thumb.naturalWidth, thumb.naturalHeight, 1400);
       else { // its shape is not known yet: it comes in once it is
         node.classList.add('wait');
@@ -2183,7 +2206,7 @@
   function preloadNeighbour(i) {
     const n = vItems[i];
     if (n) askSize(n.path, n.mtime);
-    if (n && kindOf(n.name) === 'image' && THUMBABLE.includes(ext(n.name)) && ext(n.name) !== 'gif') new Image().src = thumbURL(n.path, n.mtime, true);
+    if (n && kindOf(n.name) === 'image' && THUMBABLE.includes(ext(n.name)) && ext(n.name) !== 'gif') new Image().src = thumbURL(n.path, n, true);
   }
   // vGo slides to the item before or after; dx is how far a finger has already
   // moved it.
@@ -2631,8 +2654,10 @@
     $('vd-list').replaceChildren(el('div', { class: 'none' }, 'Loading…'));
     $('vd-policy').textContent = '';
     if (!$('versions').open) $('versions').showModal();
+    const mine = latest('versions');
     let d;
     try { d = await api('GET', '/api/versions?path=' + q(f.path)); } catch (e) { return toast(e.message, true); }
+    if (!mine()) return;
     const cur = el('div', { class: 'vrow cur' }, el('span', { class: 'dot' }),
       el('div', { class: 'grow' }, el('div', {}, 'Current version'),
         el('div', { class: 'muted small' }, `${fmtSize(f.size)} · modified ${f.mtime ? dateTimeFmt.format(new Date(f.mtime * 1000)) : '—'}`)));
@@ -2738,10 +2763,12 @@
     const btn = $('st-dups');
     btn.disabled = true;
     btn.querySelector('span').textContent = 'Scanning…';
+    const mine = latest('dups');
     let d;
     try { d = await api('GET', '/api/storage/duplicates'); }
     catch (e) { toast(e.message, true); return; }
     finally { btn.disabled = false; btn.querySelector('span').textContent = 'Scan again'; }
+    if (!mine()) return;
     $('st-dups-note').textContent = d.groups.length
       ? `${d.groups.length} set${d.groups.length > 1 ? 's' : ''} of identical files. Removing the extra copies frees ${fmtSize(d.wasted)}.`
       : 'No duplicates found. Nice and tidy.';
@@ -3323,6 +3350,7 @@
             catch (e) { if (signal.aborted) return; why = 'could not be read on this computer'; }
             if (h && h !== r.hash) why = 'content is different from the file on this computer';
           }
+          if (r && r.at) j.at = r.at; // auto-sort moved it: that is where it is, and where it is sent again
           if (why) problems.push({ job: j, why: j.state === 'skipped' ? why + ' (it was already there, yours was skipped)' : why });
         }
       };
@@ -3367,7 +3395,7 @@
   // reupload sends files again over whatever is there now.
   function reupload(jobs) {
     const batch = { ...newBatch(), dest: '/', conflict: 'replace' };
-    enqueue(jobs.map((j) => ({ file: j.file, rel: j.path.slice(1) })), batch);
+    enqueue(jobs.map((j) => ({ file: j.file, rel: (j.at || j.path).slice(1) })), batch);
   }
 
   // ---------- check a folder against one on this computer ----------
@@ -4402,7 +4430,7 @@
     }
     openSettings();
   };
-  const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)' };
+  const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)', passkey: ' (passkey)' };
   async function showHistory() {
     let s;
     try { s = await api('GET', '/api/me/security'); } catch (e) { return toast(e.message, true); }
@@ -4508,19 +4536,21 @@
     purge: ['trash', 'Removed from trash'], 'empty-trash': ['trash', 'Emptied the trash'], 'version-restore': ['history', 'Restored an older version of'],
     share: ['share-2', 'Shared'], unshare: ['ban', 'Stopped sharing'], 'share-open': ['eye', 'Share link opened:'],
     'share-download': ['download', 'Downloaded through a share link:'], 'share-upload': ['upload', 'Received through a file request:'],
-    unzip: ['archive', 'Extracted'], guard: ['shield-alert', 'Protection paused a device:'], 'guard-release': ['shield-check', 'Allowed again:'],
+    unzip: ['archive', 'Extracted'], guard: ['shield-alert', 'Protection paused a device:'], 'guard-release': ['shield-check', 'Allowed again:'], 'passkey-add': ['fingerprint', 'Added a passkey'],
   };
   let actItems = [], actTimer;
   async function loadActivity(reset) {
     document.title = 'Activity · ' + window.avTheme.name();
     $('act-all-row').classList.toggle('hidden', !(me && me.isAdmin));
-    if (reset) actItems = [];
+    const mine = latest('activity');
+    const before = reset ? [] : actItems;
     const params = new URLSearchParams({ q: $('act-q').value, action: $('act-action').value, limit: '300' });
     if ($('act-all').checked) params.set('all', '1');
-    if (!reset && actItems.length) params.set('before', actItems[actItems.length - 1].id);
+    if (before.length) params.set('before', before[before.length - 1].id);
     let d;
     try { d = await api('GET', '/api/activity?' + params); } catch (e) { return toast(e.message, true); }
-    actItems = actItems.concat(d.items);
+    if (!mine()) return;
+    actItems = before.concat(d.items);
     $('act-more').classList.toggle('hidden', d.items.length < 300);
     drawActivity();
   }
@@ -4616,8 +4646,10 @@
     } catch { /* ignore */ }
   }
   async function drawShareExisting() {
+    const mine1 = latest('share-dlg');
     let d;
     try { d = await api('GET', '/api/shares'); } catch { return; }
+    if (!mine1()) return;
     const mine = d.owned.filter((sh) => sh.path === shareFor.path);
     $('shd-existing').replaceChildren(...mine.map((sh) => shareRow(sh, drawShareExisting, false)));
     $('shd-new-h').classList.toggle('hidden', !mine.length);
@@ -4653,8 +4685,10 @@
   };
   async function loadShared() {
     document.title = 'Shared · ' + window.avTheme.name();
+    const mine = latest('shared');
     let d;
     try { d = await api('GET', '/api/shares'); } catch (e) { return toast(e.message, true); }
+    if (!mine()) return;
     $('sh-in').replaceChildren(...d.withMe.map((sh) => el('div', { class: 'row share-row', onclick: (e) => { if (!e.target.closest('button')) location.href = '/s/' + sh.token; } },
       el('div', { class: 'mini' }, icon(sh.isDir ? 'folder-input' : 'file-text')),
       el('div', { class: 'grow' }, el('div', { class: 'name' }, base(sh.path) || 'Files'),

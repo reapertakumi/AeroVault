@@ -25,6 +25,27 @@ final class Uploader {
         Stop(String msg) { super(msg); }
     }
 
+    /** This one file cannot be uploaded (AeroVault refused it, or the phone can't read it); others can. */
+    static final class Skip extends IOException {
+        Skip(String msg) { super(msg); }
+    }
+
+    /** An answer that will not change by trying the same file again soon. */
+    static boolean refused(int code) {
+        return code >= 400 && code < 500 && code != 408 && code != 425 && code != 429;
+    }
+
+    /** What to tell about a refused file. */
+    static Skip skip(int code, String body) {
+        String why = "";
+        try {
+            why = new JSONObject(body).optString("error");
+        } catch (org.json.JSONException ignored) { // a proxy in between, not AeroVault
+        }
+        if (why.isEmpty()) why = code == 413 ? "too large for the connection to AeroVault" : "HTTP " + code;
+        return new Skip(why);
+    }
+
     interface Source {
         InputStream open() throws IOException;
     }
@@ -55,7 +76,7 @@ final class Uploader {
     }
 
     /** Names in a folder on the server, with their sizes (cached). */
-    Map<String, Long> listing(String dir) throws Offline, Stop {
+    Map<String, Long> listing(String dir) throws Offline, Stop, Skip {
         Map<String, Long> m = dirs.get(dir);
         if (m != null) return m;
         m = new HashMap<>();
@@ -68,9 +89,13 @@ final class Uploader {
                     JSONObject e = a.getJSONObject(i);
                     m.put(e.getString("name").toLowerCase(), e.optBoolean("isDir") ? -1L : e.getLong("size"));
                 }
+            } else if (refused(r.code) && r.code != 404) {
+                throw skip(r.code, r.body);
             } else if (r.code != 404) {
                 throw new Offline(new IOException("HTTP " + r.code));
             }
+        } catch (Skip e) {
+            throw e;
         } catch (IOException e) {
             throw new Offline(e);
         } catch (org.json.JSONException e) {
@@ -99,7 +124,7 @@ final class Uploader {
         String name = safeName(fileName);
         Long have = there.get(name.toLowerCase());
         if (replace) {
-            if (have != null && have < 0) throw new IOException("a folder has this name");
+            if (have != null && have < 0) throw new Skip("a folder has this name");
             have = null;
         }
         if (have != null && have == size) return dir + "/" + name;
@@ -114,8 +139,8 @@ final class Uploader {
         try {
             if (size <= SMALL) putSmall(src, path, size, mtime, replace);
             else putChunked(src, path, size, mtime, replace);
-        } catch (java.io.FileNotFoundException e) {
-            throw e; // gone from the phone
+        } catch (java.io.FileNotFoundException | Skip e) {
+            throw e; // gone from the phone, or only this file fails
         } catch (IOException e) {
             throw new Offline(e);
         }
@@ -126,7 +151,22 @@ final class Uploader {
     private void check(HttpURLConnection con, int code) throws IOException, Stop {
         if (code == 401) throw new Stop(SIGNED_OUT);
         if (code == 507) throw new Stop(FULL);
-        if (code >= 400) throw new IOException("HTTP " + code + " " + Net.read(con.getErrorStream()));
+        if (code >= 400) {
+            String body = con.getErrorStream() == null ? "" : Net.read(con.getErrorStream());
+            if (refused(code)) throw skip(code, body);
+            throw new IOException("HTTP " + code + " " + body);
+        }
+    }
+
+    /** Throws what the server said, if it answered before the connection broke. */
+    private void answered(HttpURLConnection con) throws IOException, Stop {
+        int code;
+        try {
+            code = con.getResponseCode();
+        } catch (IOException | RuntimeException e) {
+            return;
+        }
+        check(con, code);
     }
 
     private void putSmall(Source src, String path, long size, long mtime, boolean replace) throws IOException, Stop {
@@ -138,6 +178,11 @@ final class Uploader {
             try (InputStream in = src.open(); OutputStream out = con.getOutputStream()) {
                 if (in == null) throw new java.io.FileNotFoundException(path);
                 copy(in, out, size);
+            } catch (Skip | java.io.FileNotFoundException e) {
+                throw e;
+            } catch (IOException e) {
+                answered(con); // a refusal can come before everything is sent
+                throw e;
             }
             check(con, con.getResponseCode());
             Net.keepCookies(c, con);
@@ -154,6 +199,7 @@ final class Uploader {
             Net.Resp r = Net.json(c, "POST", "/api/uploads", req.toString());
             if (r.code == 401) throw new Stop(SIGNED_OUT);
             if (r.code == 507) throw new Stop(FULL);
+            if (refused(r.code)) throw skip(r.code, r.body);
             if (!r.ok()) throw new IOException("HTTP " + r.code + " " + r.body);
             JSONObject o = new JSONObject(r.body);
             id = o.getString("id");
@@ -174,6 +220,11 @@ final class Uploader {
                     con.setFixedLengthStreamingMode(n);
                     try (OutputStream out = con.getOutputStream()) {
                         copy(in, out, n);
+                    } catch (Skip e) {
+                        throw e;
+                    } catch (IOException e) {
+                        answered(con);
+                        throw e;
                     }
                     check(con, con.getResponseCode());
                 } finally {
@@ -181,6 +232,9 @@ final class Uploader {
                 }
             }
             Net.Resp r = Net.json(c, "POST", "/api/uploads/" + Net.enc(id) + "/finish?overwrite=" + (replace ? 1 : 0) + "&mtime=" + mtime, null);
+            if (r.code == 401) throw new Stop(SIGNED_OUT);
+            if (r.code == 507) throw new Stop(FULL);
+            if (refused(r.code)) throw skip(r.code, r.body);
             if (!r.ok()) throw new IOException("HTTP " + r.code + " " + r.body);
             finished = true;
         } finally {
@@ -197,8 +251,13 @@ final class Uploader {
     static void copy(InputStream in, OutputStream out, long n) throws IOException {
         byte[] buf = new byte[256 * 1024];
         while (n > 0) {
-            int r = in.read(buf, 0, (int) Math.min(buf.length, n));
-            if (r < 0) throw new IOException("the file got shorter while uploading");
+            int r;
+            try {
+                r = in.read(buf, 0, (int) Math.min(buf.length, n));
+            } catch (IOException e) {
+                throw new Skip("the phone can't read it");
+            }
+            if (r < 0) throw new Skip("it got shorter while uploading");
             out.write(buf, 0, r);
             n -= r;
         }

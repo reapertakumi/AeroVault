@@ -85,8 +85,18 @@ func (s *Server) Handler() http.Handler {
 		s.Store.OnLogin = s.onLogin
 	}
 	if s.Tags != nil {
-		s.Trash.Follow = func(userID int64, from, to string) { s.Tags.Move(userID, from, to) }
-		s.Trash.Drop = func(userID int64, key string) { s.Tags.Gone(userID, key) }
+		s.Trash.Follow = func(userID int64, from, to string) {
+			s.Tags.Move(userID, from, to)
+			if s.Photos != nil {
+				s.Photos.Move(userID, from, to)
+			}
+		}
+		s.Trash.Drop = func(userID int64, key string) {
+			s.Tags.Gone(userID, key)
+			if s.Photos != nil {
+				s.Photos.Gone(userID, key)
+			}
+		}
 	}
 	if s.Rules != nil && s.Sorter == nil {
 		s.Sorter = newSorter(s)

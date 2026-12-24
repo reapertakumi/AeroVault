@@ -72,12 +72,22 @@ type manifest struct {
 	At       int64            `json:"at"`
 	DB       string           `json:"db"`
 	Files    map[string]entry `json:"files"`
+	// Salt of the copy this belongs to (local state only): another bucket,
+	// folder or passphrase has another one.
+	Salt string `json:"salt,omitempty"`
 }
 
 type header struct {
 	Version int    `json:"version"`
 	Salt    string `json:"salt"`
 	Check   string `json:"check"` // hex: "aerovault" encrypted, to tell a wrong passphrase at once
+}
+
+// rekey is what is needed after the passphrase was changed: the old ones, to
+// recognise the copy as ours, and the header the new copy will get.
+type rekey struct {
+	Old  []string `json:"old"`
+	Next *header  `json:"next,omitempty"`
 }
 
 type Service struct {
@@ -133,7 +143,11 @@ func (s *Service) Set(c Config) error {
 		return errors.New("the folder may only have letters, digits, / _ . -")
 	}
 	if old.Passphrase != "" && c.Passphrase != old.Passphrase {
-		// a new passphrase cannot read the old copy: start a fresh one
+		// a new passphrase cannot read the old copy: the next run makes a
+		// fresh one and then removes the old
+		rk := s.loadRekey()
+		rk.Old, rk.Next = append(rk.Old, old.Passphrase), nil
+		s.saveFile(s.rekeyPath(), rk)
 		os.Remove(s.statePath())
 	}
 	_, err := s.db.Exec(`INSERT INTO offsite(id, enabled, endpoint, region, bucket, prefix, access_key, secret_key, passphrase) VALUES(1,?,?,?,?,?,?,?,?)
@@ -150,6 +164,24 @@ func (s *Service) Status() Status {
 }
 
 func (s *Service) statePath() string { return filepath.Join(s.dataDir, "offsite-state.json") }
+
+func (s *Service) rekeyPath() string { return filepath.Join(s.dataDir, "offsite-rekey.json") }
+
+func (s *Service) loadRekey() rekey {
+	var rk rekey
+	if b, err := os.ReadFile(s.rekeyPath()); err == nil {
+		json.Unmarshal(b, &rk)
+	}
+	return rk
+}
+
+func (s *Service) saveFile(path string, v any) {
+	b, _ := json.Marshal(v)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		os.Rename(tmp, path)
+	}
+}
 
 func (s *Service) setPhase(p string) {
 	s.mu.Lock()
@@ -172,59 +204,101 @@ func (s *Service) finish(ok bool, text string) {
 	}
 }
 
+const headerName = "aerovault-offsite.json"
+
+func newHeader() header {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	return header{Version: 1, Salt: hex.EncodeToString(salt)}
+}
+
+// deriveFor derives the key for a passphrase and header, and remembers it.
+func (s *Service) deriveFor(pass string, h header) []byte {
+	salt, _ := hex.DecodeString(h.Salt)
+	id := pass + "|" + h.Salt
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.keyFor != id {
+		s.key, s.keyFor = deriveKey(pass, salt), id
+	}
+	return s.key
+}
+
+func (h header) opens(key []byte) bool {
+	raw, _ := hex.DecodeString(h.Check)
+	var out bytes.Buffer
+	_, err := decrypt(key, "check", bytes.NewReader(raw), &out)
+	return err == nil && out.String() == "aerovault"
+}
+
+func putHeader(ctx context.Context, cl *s3, key []byte, h header) error {
+	var b bytes.Buffer
+	er, _ := newEncReader(key, "check", strings.NewReader("aerovault"), 9)
+	io.Copy(&b, er)
+	h.Check = hex.EncodeToString(b.Bytes())
+	j, _ := json.Marshal(h)
+	return cl.put(ctx, headerName, bytes.NewReader(j), int64(len(j)))
+}
+
+// copyAt is an opened off-site copy.
+type copyAt struct {
+	cl     *s3
+	key    []byte
+	h      header
+	oldKey []byte // the passphrase was changed: the copy that is there has this key
+}
+
 // open connects and reads (or, for a new copy, writes) the header with the
 // key's salt, and derives the key.
-func (s *Service) open(ctx context.Context, c Config, create bool) (*s3, []byte, error) {
+func (s *Service) open(ctx context.Context, c Config, create bool) (*copyAt, error) {
 	cl, err := newS3(c)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var h header
-	rc, err := cl.get(ctx, "aerovault-offsite.json")
+	rc, err := cl.get(ctx, headerName)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		if !create {
-			return nil, nil, errors.New("no AeroVault copy found in that bucket and folder")
+			return nil, errors.New("no AeroVault copy found in that bucket and folder")
 		}
-		salt := make([]byte, 16)
-		rand.Read(salt)
-		h = header{Version: 1, Salt: hex.EncodeToString(salt)}
+		h = newHeader()
 	case err != nil:
-		return nil, nil, err
+		return nil, err
 	default:
 		err = json.NewDecoder(io.LimitReader(rc, 4096)).Decode(&h)
 		rc.Close()
 		if err != nil {
-			return nil, nil, errors.New("the copy's header is damaged")
+			return nil, errors.New("the copy's header is damaged")
 		}
 	}
-	salt, _ := hex.DecodeString(h.Salt)
-	s.mu.Lock()
-	key := s.key
-	if s.keyFor != c.Passphrase+"|"+h.Salt {
-		s.mu.Unlock()
-		key = deriveKey(c.Passphrase, salt)
-		s.mu.Lock()
-		s.key, s.keyFor = key, c.Passphrase+"|"+h.Salt
-	}
-	s.mu.Unlock()
+	key := s.deriveFor(c.Passphrase, h)
 	if h.Check == "" {
-		var b bytes.Buffer
-		er, _ := newEncReader(key, "check", strings.NewReader("aerovault"), 9)
-		io.Copy(&b, er)
-		h.Check = hex.EncodeToString(b.Bytes())
-		j, _ := json.Marshal(h)
-		if err := cl.put(ctx, "aerovault-offsite.json", bytes.NewReader(j), int64(len(j))); err != nil {
-			return nil, nil, err
+		if err := putHeader(ctx, cl, key, h); err != nil {
+			return nil, err
 		}
-	} else {
-		raw, _ := hex.DecodeString(h.Check)
-		var out bytes.Buffer
-		if _, err := decrypt(key, "check", bytes.NewReader(raw), &out); err != nil || out.String() != "aerovault" {
-			return nil, nil, errors.New("wrong passphrase: this copy was made with another one")
+		return &copyAt{cl: cl, key: key, h: h}, nil
+	}
+	if h.opens(key) {
+		return &copyAt{cl: cl, key: key, h: h}, nil
+	}
+	if create { // made with a passphrase this server used before?
+		rk := s.loadRekey()
+		salt, _ := hex.DecodeString(h.Salt)
+		for i := len(rk.Old) - 1; i >= 0; i-- {
+			oldKey := deriveKey(rk.Old[i], salt)
+			if !h.opens(oldKey) {
+				continue
+			}
+			if rk.Next == nil {
+				n := newHeader()
+				rk.Next = &n
+				s.saveFile(s.rekeyPath(), rk)
+			}
+			return &copyAt{cl: cl, key: s.deriveFor(c.Passphrase, *rk.Next), h: *rk.Next, oldKey: oldKey}, nil
 		}
 	}
-	return cl, key, nil
+	return nil, errors.New("wrong passphrase: this copy was made with another one. To start a new copy, choose another folder")
 }
 
 // Test checks the settings: the bucket can be reached, written and read.
@@ -233,10 +307,11 @@ func (s *Service) Test(ctx context.Context) error {
 	if c.Endpoint == "" {
 		return errors.New("save the settings first")
 	}
-	cl, key, err := s.open(ctx, c, true)
+	at, err := s.open(ctx, c, true)
 	if err != nil {
 		return err
 	}
+	cl, key := at.cl, at.key
 	if err := cl.list(ctx); err != nil {
 		return err
 	}
@@ -282,21 +357,35 @@ func (s *Service) putJSON(ctx context.Context, cl *s3, key []byte, name string, 
 	return cl.put(ctx, name, er, sealedSize(int64(len(j))))
 }
 
-func (s *Service) loadState(ctx context.Context, cl *s3, key []byte) *manifest {
+// remoteState reads the list of files that is part of the copy.
+func remoteState(ctx context.Context, cl *s3, key []byte) (*manifest, error) {
+	rc, err := cl.get(ctx, "manifest.ave")
+	if errors.Is(err, ErrNotFound) {
+		return &manifest{Files: map[string]entry{}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	var b bytes.Buffer
 	m := &manifest{}
-	if b, err := os.ReadFile(s.statePath()); err == nil && json.Unmarshal(b, m) == nil && m.Files != nil {
-		return m
+	if _, err := decrypt(key, "manifest.ave", rc, &b); err != nil || json.Unmarshal(b.Bytes(), m) != nil || m.Files == nil {
+		return &manifest{Files: map[string]entry{}}, nil // damaged: send everything again
 	}
-	// no local state (a new Pi?): start from the copy's manifest
-	if rc, err := cl.get(ctx, "manifest.ave"); err == nil {
-		var b bytes.Buffer
-		if _, err := decrypt(key, "manifest.ave", rc, &b); err == nil && json.Unmarshal(b.Bytes(), m) == nil && m.Files != nil {
-			rc.Close()
-			return m
-		}
-		rc.Close()
+	return m, nil
+}
+
+// loadState tells what this copy already holds. The local list also knows
+// what an interrupted run sent, but counts only for the copy it is of.
+func (s *Service) loadState(ctx context.Context, at *copyAt) (*manifest, error) {
+	m := &manifest{}
+	if b, err := os.ReadFile(s.statePath()); err == nil && json.Unmarshal(b, m) == nil && m.Files != nil && m.Salt == at.h.Salt {
+		return m, nil
 	}
-	return &manifest{Files: map[string]entry{}}
+	if at.oldKey != nil {
+		return &manifest{Files: map[string]entry{}}, nil // nothing with the new key yet
+	}
+	return remoteState(ctx, at.cl, at.key)
 }
 
 // Sync brings the off-site copy up to date with a snapshot directory
@@ -314,7 +403,12 @@ func (s *Service) Sync(ctx context.Context, snapDir string) error {
 	s.status = Status{Running: true, Phase: "connecting", LastAt: s.status.LastAt, LastOK: s.status.LastOK, LastText: s.status.LastText,
 		Snapshot: filepath.Base(snapDir)}
 	s.mu.Unlock()
-	err := s.sync(ctx, c, snapDir)
+	unlock, ok := lock(filepath.Join(s.dataDir, "offsite.lock"))
+	err := errors.New("another off-site copy is running")
+	if ok {
+		err = s.sync(ctx, c, snapDir)
+		unlock()
+	}
 	if err != nil {
 		s.finish(false, err.Error())
 	}
@@ -322,11 +416,21 @@ func (s *Service) Sync(ctx context.Context, snapDir string) error {
 }
 
 func (s *Service) sync(ctx context.Context, c Config, snapDir string) error {
-	cl, key, err := s.open(ctx, c, true)
+	at, err := s.open(ctx, c, true)
 	if err != nil {
 		return err
 	}
-	old := s.loadState(ctx, cl, key)
+	cl, key := at.cl, at.key
+	old, err := s.loadState(ctx, at)
+	if err != nil {
+		return err
+	}
+	var before *manifest // the copy with the old passphrase
+	if at.oldKey != nil {
+		if before, err = remoteState(ctx, cl, at.oldKey); err != nil {
+			return err
+		}
+	}
 	next := &manifest{Version: 1, Snapshot: filepath.Base(snapDir), At: time.Now().Unix(), Files: map[string]entry{}}
 
 	s.setPhase("comparing")
@@ -386,7 +490,7 @@ func (s *Service) sync(ctx context.Context, c Config, snapDir string) error {
 		s.mu.Unlock()
 		// save progress now and then, so an interrupted run resumes
 		if s.status.Done%200 == 0 {
-			s.saveState(mergeState(old, next))
+			s.saveState(mergeState(old, next), at.h.Salt)
 		}
 	}
 
@@ -402,7 +506,13 @@ func (s *Service) sync(ctx context.Context, c Config, snapDir string) error {
 	if err := s.putJSON(ctx, cl, key, "manifest.ave", next); err != nil {
 		return err
 	}
-	s.saveState(next)
+	if at.oldKey != nil { // everything is there: the new copy takes over
+		if err := putHeader(ctx, cl, key, at.h); err != nil {
+			return err
+		}
+		os.Remove(s.rekeyPath())
+	}
+	s.saveState(next, at.h.Salt)
 
 	// remove what the new manifest no longer uses
 	keep := map[string]bool{next.DB: true}
@@ -410,12 +520,17 @@ func (s *Service) sync(ctx context.Context, c Config, snapDir string) error {
 		keep[e.Obj] = true
 	}
 	gone := []string{}
-	if old.DB != "" && !keep[old.DB] {
-		gone = append(gone, old.DB)
-	}
-	for _, e := range old.Files {
-		if !keep[e.Obj] {
-			gone = append(gone, e.Obj)
+	for _, m := range []*manifest{old, before} {
+		if m == nil {
+			continue
+		}
+		if m.DB != "" && !keep[m.DB] {
+			gone = append(gone, m.DB)
+		}
+		for _, e := range m.Files {
+			if !keep[e.Obj] {
+				gone = append(gone, e.Obj)
+			}
 		}
 	}
 	for _, o := range gone {
@@ -446,12 +561,10 @@ func mergeState(old, next *manifest) *manifest {
 	return m
 }
 
-func (s *Service) saveState(m *manifest) {
-	b, _ := json.Marshal(m)
-	tmp := s.statePath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		os.Rename(tmp, s.statePath())
-	}
+func (s *Service) saveState(m *manifest, salt string) {
+	c := *m
+	c.Salt = salt
+	s.saveFile(s.statePath(), &c)
 }
 
 func human(n int64) string {
@@ -470,10 +583,11 @@ func human(n int64) string {
 // and dest/files/...). progress, if set, is told about each file.
 func Restore(ctx context.Context, c Config, dest string, progress func(rel string, done, total int)) error {
 	s := &Service{}
-	cl, key, err := s.open(ctx, c, false)
+	at, err := s.open(ctx, c, false)
 	if err != nil {
 		return err
 	}
+	cl, key := at.cl, at.key
 	rc, err := cl.get(ctx, "manifest.ave")
 	if err != nil {
 		return fmt.Errorf("manifest: %w", err)

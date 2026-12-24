@@ -113,9 +113,7 @@ func (t *Trash) Move(userID int64, root, rel string) (*TrashItem, error) {
 		os.Remove(dir)
 		return nil, err
 	}
-	if it.IsDir {
-		t.styles.Move(userID, clean, styleKey(it.ID))
-	}
+	t.styles.Move(userID, clean, styleKey(it.ID)) // colour, icon and star
 	if t.Follow != nil {
 		t.Follow(userID, clean, styleKey(it.ID))
 	}
@@ -159,6 +157,8 @@ func (t *Trash) Restore(userID int64, root, id string) (string, error) {
 		return "", err
 	}
 	src := filepath.Join(t.itemDir(userID, id), it.Name)
+	t.svc.placing.Lock()
+	defer t.svc.placing.Unlock()
 	dest := it.OrigPath
 	for i := 1; ; i++ {
 		abs, err := Resolve(root, dest)
@@ -178,9 +178,7 @@ func (t *Trash) Restore(userID int64, root, id string) (string, error) {
 	}
 	t.db.Exec(`DELETE FROM trash WHERE id=?`, id)
 	os.Remove(t.itemDir(userID, id))
-	if it.IsDir {
-		t.styles.Move(userID, styleKey(id), dest)
-	}
+	t.styles.Move(userID, styleKey(id), dest)
 	if t.Follow != nil {
 		t.Follow(userID, styleKey(id), dest)
 	}
@@ -203,17 +201,14 @@ func restoredName(p string, i int) string {
 
 // Delete removes one item for good.
 func (t *Trash) Delete(userID int64, id string) error {
-	it, err := t.get(userID, id)
-	if err != nil {
+	if _, err := t.get(userID, id); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(t.itemDir(userID, id)); err != nil {
 		return err
 	}
 	t.db.Exec(`DELETE FROM trash WHERE id=?`, id)
-	if it.IsDir {
-		t.styles.Delete(userID, styleKey(id))
-	}
+	t.styles.Delete(userID, styleKey(id))
 	if t.Drop != nil {
 		t.Drop(userID, styleKey(id))
 	}
@@ -227,12 +222,16 @@ func (t *Trash) Empty(userID int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, it := range items {
-		if err := t.Delete(userID, it.ID); err != nil {
-			return 0, err
+	n := 0
+	var first error
+	for _, it := range items { // one that can't be removed does not stop the others
+		if err := t.Delete(userID, it.ID); err == nil {
+			n++
+		} else if first == nil {
+			first = err
 		}
 	}
-	return len(items), nil
+	return n, first
 }
 
 // Purge removes items that have been in the trash longer than their owner's

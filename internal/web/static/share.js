@@ -71,7 +71,7 @@
       return message(e.status === 410 ? 'This link has expired' : 'Link not found', e.message);
     }
     $('sp-home').classList.toggle('hidden', !meta.signedIn);
-    document.title = meta.name + ' · AeroVault';
+    document.title = meta.name + ' · ' + ((window.avTheme && window.avTheme.name()) || 'AeroVault');
     if (meta.kind === 'request') return showRequest();
     cwd = '/';
     if (meta.isDir) {
@@ -134,7 +134,7 @@
     const p = meta.isDir ? join(cwd, f.name) : '/' + f.name;
     const mini = el('div', { class: 'mini' }, icon(f.isDir ? 'folder-input' : IMG.includes(ext(f.name)) ? 'image' : 'file-text'));
     if (!f.isDir && THUMB.includes(ext(f.name))) {
-      const img = el('img', { alt: '', loading: 'lazy', src: `${API}/thumb?path=${q(p)}&v=${f.mtime}` });
+      const img = el('img', { alt: '', loading: 'lazy', src: `${API}/thumb?path=${q(p)}&v=${f.mtime}-${f.size}` });
       img.onload = () => img.classList.add('ok');
       img.onerror = () => img.remove();
       mini.append(img);
@@ -161,7 +161,7 @@
 
   function viewImage(p, f) {
     const img = $('sp-v-img');
-    img.src = `${API}/thumb?s=preview&path=${q(p)}&v=${f.mtime}`;
+    img.src = `${API}/thumb?s=preview&path=${q(p)}&v=${f.mtime}-${f.size}`;
     img.classList.remove('ok');
     img.onload = () => img.classList.add('ok');
     img.onerror = () => { img.onerror = null; img.src = `${API}/file?path=${q(p)}`; };

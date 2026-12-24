@@ -93,6 +93,7 @@ func (s *Server) handleVersionRestore(w http.ResponseWriter, r *http.Request) {
 		versionErr(w, err)
 		return
 	}
+	s.arrived(userFrom(r).ID, root, p) // new thumbnail and search text
 	s.act(r, "version-restore", p, "", 0)
 	writeJSON(w, http.StatusOK, map[string]string{"path": p})
 }
@@ -126,6 +127,10 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fileErr(w, err)
 		return
+	}
+	stars, _ := s.Styles.Starred(u.ID)
+	for i := range b.Largest {
+		b.Largest[i].Starred = stars[b.Largest[i].Path].Starred
 	}
 	vc, vb := s.Versions.Stats(u.ID)
 	trash, _ := s.Trash.List(u.ID)

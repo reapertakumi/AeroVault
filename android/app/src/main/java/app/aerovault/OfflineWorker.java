@@ -82,7 +82,7 @@ public class OfflineWorker extends Worker {
         if (Prefs.server(c).isEmpty()) return Result.success();
         List<Offline.Item> items = Offline.list(c);
         Map<String, Map<String, long[]>> dirs = new HashMap<>();
-        boolean offline = false;
+        boolean offline = false, again = false;
         for (Offline.Item it : items) {
             if (isStopped()) return Result.retry();
             try {
@@ -101,6 +101,10 @@ public class OfflineWorker extends Worker {
                     continue;
                 }
                 download(c, it, st[0], st[1]);
+            } catch (Uploader.Skip e) { // only this file: go on with the others
+                it.state = (it.have ? "Could not be refreshed: " : "Could not be downloaded: ") + e.getMessage();
+                Offline.update(c, it);
+                again = true;
             } catch (IOException e) {
                 offline = true;
                 if (!it.have) {
@@ -114,7 +118,7 @@ public class OfflineWorker extends Worker {
                 return Result.success();
             }
         }
-        return offline && getRunAttemptCount() < 6 ? Result.retry() : Result.success();
+        return (offline || again) && getRunAttemptCount() < 6 ? Result.retry() : Result.success();
     }
 
     private static Map<String, long[]> listing(Context c, Map<String, Map<String, long[]>> cache, String dir) throws IOException, Uploader.Stop {
@@ -134,7 +138,7 @@ public class OfflineWorker extends Worker {
                 throw new IOException("unexpected answer");
             }
         } else if (r.code != 404) {
-            throw new IOException("HTTP " + r.code);
+            throw Uploader.skip(r.code, r.body);
         }
         cache.put(dir, m);
         return m;
@@ -147,7 +151,7 @@ public class OfflineWorker extends Worker {
         HttpURLConnection con = Net.open(c, "GET", "/api/files/content?path=" + Net.enc(it.path));
         try {
             int code = con.getResponseCode();
-            if (code != 200) throw new IOException("HTTP " + code);
+            if (code != 200) throw Uploader.skip(code, con.getErrorStream() == null ? "" : Net.read(con.getErrorStream()));
             try (InputStream in = con.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[256 * 1024];
                 int n;

@@ -59,6 +59,10 @@ public class BackupWorker extends Worker {
             Notify.clearAlert(c);
             return Result.success();
         } catch (Uploader.Offline e) {
+            if (isStopped()) {
+                paused(c);
+                return Result.success();
+            }
             Prefs.status(c, "Waiting for AeroVault: it can't be reached from here (" + reason(e.getCause()) + "). Photos are uploaded as soon as it can.");
             if (isRetry) return Result.retry();
             BackupScheduler.retryLater(c);
@@ -99,30 +103,64 @@ public class BackupWorker extends Worker {
                 setForegroundAsync(info("Backing up " + total + " photos and videos", 0, total)).get();
             } catch (Exception ignored) { // not allowed right now: carry on in the background
             }
-            int n = 0;
+            int n = 0, skipped = 0, skippedInRow = 0;
+            String skippedWhy = "";
             for (Media.Item it : all) {
-                if (isStopped()) return;
+                if (isStopped()) {
+                    paused(c);
+                    return;
+                }
                 if (done.has(it.key)) continue;
-                Prefs.status(c, "Backing up " + (n + 1) + " of " + total + ": " + it.name);
+                Prefs.status(c, BUSY + (n + 1) + " of " + total + ": " + it.name);
                 setForegroundAsync(info(it.name, n, total));
-                String path = upload(c, up, it);
-                if (path != null) done.add(it.key, path);
+                try {
+                    String path = upload(c, up, it);
+                    if (path != null) done.add(it.key, path);
+                    skippedInRow = 0;
+                } catch (Uploader.Skip e) { // only this one: go on with the others
+                    skipped++;
+                    skippedWhy = it.name + ": " + e.getMessage();
+                    if (++skippedInRow >= 25) throw new Uploader.Offline(e); // it is not the files
+                }
                 n++;
             }
             for (Folders.Item it : files) {
-                if (isStopped()) return;
+                if (isStopped()) {
+                    paused(c);
+                    return;
+                }
                 if (done.has(it.key)) continue;
-                Prefs.status(c, "Backing up " + (n + 1) + " of " + total + ": " + it.name);
+                Prefs.status(c, BUSY + (n + 1) + " of " + total + ": " + it.name);
                 setForegroundAsync(info(it.name, n, total));
-                String path = Folders.upload(c, up, it);
-                if (path != null) done.add(it.key, path);
+                try {
+                    String path = Folders.upload(c, up, it);
+                    if (path != null) done.add(it.key, path);
+                    skippedInRow = 0;
+                } catch (Uploader.Skip e) { // only this one: go on with the others
+                    skipped++;
+                    skippedWhy = it.name + ": " + e.getMessage();
+                    if (++skippedInRow >= 25) throw new Uploader.Offline(e); // it is not the files
+                }
                 n++;
             }
-            Prefs.status(c, "Up to date · " + n + " uploaded · checked " + time());
+            if (skipped > 0) {
+                Prefs.status(c, (n - skipped) + " uploaded · " + skipped + (skipped == 1 ? " file" : " files") + " could not be uploaded and will be tried again (" + skippedWhy + ") · checked " + time());
+            } else {
+                Prefs.status(c, "Up to date · " + n + " uploaded · checked " + time());
+            }
         } finally {
             done.close();
         }
     }
+
+    static final String BUSY = "Backing up ";
+
+    /** Android or the user stopped this run. */
+    private static void paused(Context c) {
+        Prefs.status(c, Prefs.backupOn(c) ? "Paused · goes on by itself when the phone allows it" : "");
+    }
+
+    static boolean busy() { return running.get(); }
 
     private static String time() {
         return DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
@@ -142,7 +180,7 @@ public class BackupWorker extends Worker {
     }
 
     /** Uploads one item; returns its path on the server, or null to skip it. */
-    private String upload(Context c, Uploader up, Media.Item it) throws Uploader.Offline, Uploader.Stop {
+    private String upload(Context c, Uploader up, Media.Item it) throws Uploader.Offline, Uploader.Stop, Uploader.Skip {
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(it.taken);
         String folder = Prefs.folder(c).replaceAll("/+$", "");
@@ -156,6 +194,8 @@ public class BackupWorker extends Worker {
             path = up.upload(dir, it.name, size, it.taken, () -> c.getContentResolver().openInputStream(uri));
         } catch (java.io.FileNotFoundException e) {
             return null; // deleted from the phone meanwhile
+        } catch (Uploader.Skip e) {
+            throw e;
         } catch (IOException e) {
             throw new Uploader.Offline(e);
         }

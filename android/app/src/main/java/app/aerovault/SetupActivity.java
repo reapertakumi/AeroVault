@@ -151,6 +151,34 @@ public class SetupActivity extends Activity {
     }
 
     private void done(String url) {
+        String old = Prefs.server(this);
+        long n = 0;
+        if (!old.isEmpty() && !url.equals(old)) {
+            try (DoneDb db = new DoneDb(this)) {
+                n = db.count();
+            }
+        }
+        if (n == 0) {
+            finish(url);
+            return;
+        }
+        // another AeroVault has none of the photos that were backed up
+        new AlertDialog.Builder(this)
+                .setTitle("Is this the same AeroVault?")
+                .setMessage("This phone has backed up " + n + (n == 1 ? " photo or video" : " photos and videos") + " to " + old
+                        + ". If this is a different AeroVault, they are uploaded to it too.")
+                .setPositiveButton("Same, new address", (d, w) -> finish(url))
+                .setNegativeButton("A different one", (d, w) -> {
+                    try (DoneDb db = new DoneDb(this)) {
+                        db.clear();
+                    }
+                    finish(url);
+                })
+                .setOnCancelListener(d -> busy(false))
+                .show();
+    }
+
+    private void finish(String url) {
         boolean changed = !url.equals(Prefs.server(this));
         Prefs.get(this).edit().putString("server", url).apply();
         if (changed) {

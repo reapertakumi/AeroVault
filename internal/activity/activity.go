@@ -117,6 +117,20 @@ func (l *Log) prune() {
 		SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY id DESC) AS n FROM activity) WHERE n > ?)`, keepPerUser)
 }
 
+// SortedTo tells where auto-sort moved the file that was at path, or "".
+func (l *Log) SortedTo(userID int64, path string) string {
+	if l == nil {
+		return ""
+	}
+	var to string
+	l.db.QueryRow(`SELECT to_path FROM activity WHERE user_id=? AND action='move' AND device=? AND path=? AND at>? ORDER BY id DESC LIMIT 1`,
+		userID, AutoSort, path, time.Now().AddDate(0, 0, -7).Unix()).Scan(&to)
+	return to
+}
+
+// AutoSort is the device name of moves made by the auto-sort rules.
+const AutoSort = "Auto-sort"
+
 // Query selects entries, newest first.
 type Query struct {
 	UserID int64  // 0: everyone (admins)

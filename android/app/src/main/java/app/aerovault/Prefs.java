@@ -49,7 +49,12 @@ final class Prefs {
         get(c).edit().putStringSet("trees", new java.util.HashSet<>(s)).apply();
     }
 
-    static String status(Context c) { return get(c).getString("status", ""); }
+    static String status(Context c) {
+        String s = get(c).getString("status", "");
+        // Android ended the app in the middle of a run: nothing is going on
+        if (s.startsWith(BackupWorker.BUSY) && !BackupWorker.busy()) return "Paused · goes on by itself when the phone allows it";
+        return s;
+    }
 
     static void status(Context c, String s) {
         get(c).edit().putString("status", s).putLong("statusAt", System.currentTimeMillis()).apply();

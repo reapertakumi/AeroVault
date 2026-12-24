@@ -238,7 +238,10 @@ public class BackupActivity extends Activity implements SharedPreferences.OnShar
     }
 
     private void refresh() {
-        long n = new DoneDb(this).count();
+        long n;
+        try (DoneDb db = new DoneDb(this)) {
+            n = db.count();
+        }
         ((TextView) findViewById(R.id.server)).setText("Connected to " + Prefs.server(this)
                 + "\n" + n + (n == 1 ? " photo or video" : " photos and videos") + " backed up from this phone\nVersion " + BuildConfig.VERSION_NAME);
         boolean all = BackupWorker.canRead(this);

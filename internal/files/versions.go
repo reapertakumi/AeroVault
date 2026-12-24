@@ -126,10 +126,11 @@ func (v *Versions) Archive(userID int64, root, rel string, inPlace bool) error {
 	if v.Retention(userID).Mode == ModeOff {
 		return nil
 	}
-	return v.archive(userID, root, rel, inPlace)
+	return v.archive(userID, root, rel, inPlace, "")
 }
 
-func (v *Versions) archive(userID int64, root, rel string, inPlace bool) error {
+// archive is Archive; the version called spare is not cleaned up.
+func (v *Versions) archive(userID int64, root, rel string, inPlace bool, spare string) error {
 	clean, err := CleanRel(rel)
 	if err != nil {
 		return err
@@ -170,7 +171,7 @@ func (v *Versions) archive(userID int64, root, rel string, inPlace bool) error {
 		}
 		return err
 	}
-	v.clean(userID, clean, v.Retention(userID), time.Now())
+	v.clean(userID, clean, v.Retention(userID), time.Now(), spare)
 	v.svc.InvalidateUsage(userID)
 	return nil
 }
@@ -246,7 +247,7 @@ func (v *Versions) Restore(userID int64, root, id string) (string, error) {
 	if fi, err := os.Lstat(abs); err == nil && fi.IsDir() {
 		return "", ErrExists
 	}
-	if err := v.archive(userID, root, ver.Path, true); err != nil {
+	if err := v.archive(userID, root, ver.Path, true, id); err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
@@ -350,10 +351,11 @@ func (v *Versions) Move(userID int64, from, to string) error {
 	return err
 }
 
-// clean applies the user's settings to the versions of one file.
-func (v *Versions) clean(userID int64, p string, r Retention, now time.Time) {
-	list, err := v.query(`SELECT id,path,size,mtime,created_at FROM versions WHERE user_id=? AND path=?
-		ORDER BY created_at DESC, rowid DESC`, userID, p)
+// clean applies the user's settings to the versions of one file. The one
+// called spare (about to be restored) stays and does not count.
+func (v *Versions) clean(userID int64, p string, r Retention, now time.Time, spare string) {
+	list, err := v.query(`SELECT id,path,size,mtime,created_at FROM versions WHERE user_id=? AND path=? AND id<>?
+		ORDER BY created_at DESC, rowid DESC`, userID, p, spare)
 	if err != nil {
 		return
 	}
@@ -425,7 +427,7 @@ func (v *Versions) CleanUser(userID int64, now time.Time) {
 	}
 	rows.Close()
 	for _, p := range paths {
-		v.clean(userID, p, r, now)
+		v.clean(userID, p, r, now, "")
 	}
 	v.svc.InvalidateUsage(userID)
 }

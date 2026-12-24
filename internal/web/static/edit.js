@@ -601,7 +601,7 @@ window.avStudio = (kit) => {
       ui.strip.classList.remove('hidden');
       ui.strip.replaceChildren(...list.map((f, i) => {
         const b = el('button', { type: 'button', title: f.name, class: i ? '' : 'on', onclick: () => { if (at !== i) { at = i; for (const x of ui.strip.children) x.classList.toggle('on', x === b); load(gen); } } });
-        if (outType(f)) b.append(el('img', { alt: '', loading: 'lazy', src: thumbURL(f.path, f.mtime) })); else b.append(icon('image'));
+        if (outType(f)) b.append(el('img', { alt: '', loading: 'lazy', src: thumbURL(f.path, f) })); else b.append(icon('image'));
         return b;
       }));
     }
@@ -614,7 +614,7 @@ window.avStudio = (kit) => {
     try {
       let b = null;
       if (JPEG.includes(ext(f.name))) {
-        const r = await fetch(thumbURL(f.path, f.mtime, true));
+        const r = await fetch(thumbURL(f.path, f, true));
         if (r.ok) b = await createImageBitmap(await r.blob()).catch(() => null);
       }
       if (!b) {

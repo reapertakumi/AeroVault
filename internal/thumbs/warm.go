@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -73,6 +74,16 @@ func (s *Service) RunWarmer(ctx context.Context, roots func() map[int64]string, 
 			if n > 0 {
 				log.Printf("thumbnails: made %d missing ones in the background", n)
 			}
+			for { // and once a day the ones nothing uses are removed
+				if n := s.Clean(ctx, roots()); n > 0 {
+					log.Printf("thumbnails: removed %d old ones", n)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(24 * time.Hour):
+				}
+			}
 		}()
 	}
 	for {
@@ -108,6 +119,51 @@ func (s *Service) RunWarmer(ctx context.Context, roots func() map[int64]string, 
 			s.warm.made.Add(1)
 		}
 	}
+}
+
+// Clean removes thumbnails that belong to nothing any more: of files that
+// were changed, moved or deleted, and of deleted users. Returns how many.
+func (s *Service) Clean(ctx context.Context, roots map[int64]string) int {
+	n := 0
+	old := time.Now().Add(-24 * time.Hour) // one just made may be of a file just moved
+	for userID, root := range roots {
+		root = filepath.Clean(root)
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			continue
+		}
+		keep := map[string]bool{}
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if ctx.Err() != nil || d.IsDir() || Kind(d.Name()) == "" {
+				return ctx.Err()
+			}
+			fi, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			rel = "/" + filepath.ToSlash(rel)
+			for _, b := range []int{0, Thumb, Preview} {
+				keep[filepath.Base(s.cachePath(userID, rel, fi, b))] = true
+			}
+			return nil
+		})
+		if err != nil {
+			continue // not all files could be seen: leave this user's alone
+		}
+		filepath.WalkDir(filepath.Join(s.dir, strconv.FormatInt(userID, 10)), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || keep[d.Name()] {
+				return ctx.Err()
+			}
+			if fi, err := d.Info(); err == nil && fi.ModTime().Before(old) && os.Remove(p) == nil {
+				n++
+			}
+			return ctx.Err()
+		})
+	}
+	return n
 }
 
 // scan queues every photo without a thumbnail and returns how many.

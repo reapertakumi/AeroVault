@@ -125,13 +125,14 @@ func (s *Server) handlePoster(w http.ResponseWriter, r *http.Request) {
 }
 
 type found struct {
-	Path  string `json:"path"`
-	Name  string `json:"name"`
-	IsDir bool   `json:"isDir"`
-	Size  int64  `json:"size"`
-	MTime int64  `json:"mtime"`
-	Kind  string `json:"kind,omitempty"`
-	added int64  // see addedTime
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	IsDir   bool   `json:"isDir"`
+	Size    int64  `json:"size"`
+	MTime   int64  `json:"mtime"`
+	Kind    string `json:"kind,omitempty"`
+	Starred bool   `json:"starred,omitempty"`
+	added   int64  // see addedTime
 }
 
 // walkUser visits every entry in the user's tree, skipping dot-files (macOS
@@ -184,12 +185,14 @@ const maxMedia = 50000
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	out := []found{}
 	truncated := false
+	stars, _ := s.Styles.Starred(userFrom(r).ID)
 	if !s.walkUser(w, r, func(f found) bool {
 		if f.Kind == "image" || f.Kind == "video" {
 			if len(out) >= maxMedia {
 				truncated = true
 				return false
 			}
+			f.Starred = stars[f.Path].Starred
 			out = append(out, f)
 		}
 		return true
@@ -225,11 +228,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	type item struct {
 		files.Hit
-		Kind string `json:"kind,omitempty"`
+		Kind    string `json:"kind,omitempty"`
+		Starred bool   `json:"starred,omitempty"`
 	}
+	stars, _ := s.Styles.Starred(o.UserID)
 	items := make([]item, len(res.Hits))
 	for i, h := range res.Hits {
-		items[i] = item{Hit: h}
+		items[i] = item{Hit: h, Starred: stars[h.Path].Starred}
 		if !h.IsDir {
 			items[i].Kind = thumbs.Kind(h.Name)
 		}
