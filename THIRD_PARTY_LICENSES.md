@@ -132,3 +132,12 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## ffmpeg and x264 (in the Docker image, `/ffmpeg`)
+
+A separate program that AeroVault starts to convert, trim and caption videos. It is built with `--enable-gpl` and x264, so it is under the GNU General Public License, version 2 or later: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+- ffmpeg n8.1.4, Copyright (c) the FFmpeg developers, unchanged: https://github.com/FFmpeg/FFmpeg/tree/n8.1.4
+- x264, Copyright (c) the x264 project, unchanged, as packaged by Ubuntu 24.04: https://launchpad.net/ubuntu/noble/+source/x264
+
+`scripts/build-ffmpeg.sh` has the exact options it is built with.

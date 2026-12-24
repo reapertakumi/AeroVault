@@ -32,6 +32,10 @@ const LUCIDE = [
   'image', 'music', 'file-text', 'code', 'briefcase', 'heart', 'star', 'book-open', 'gamepad-2',
   'camera', 'graduation-cap', 'plane', 'wallet', 'lock', 'package', 'car', 'dumbbell',
   'utensils', 'gift', 'globe',
+  'folder', 'share-2', 'bell', 'inbox', 'map-pin', 'map', 'book-image', 'text-cursor-input', 'tag', 'wand', 'type',
+  'square', 'rows-3',
+  // photo and video editors
+  'scissors', 'captions', 'spline', 'contrast', 'droplet', 'redo-2', 'image-minus', 'pause', 'image-plus',
 ];
 
 const MATERIAL = [

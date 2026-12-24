@@ -20,7 +20,7 @@ services:
       AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
       AV_TRUST_PROXY: "true"      # believe X-Forwarded-* from proxies on this machine/LAN (Tailscale, Cloudflare Tunnel, Caddy)
       GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit
-    mem_limit: 256m
+    mem_limit: 1g                 # AeroVault needs about 200 MB; the rest is for converting videos
     cpus: 2.0
     logging:
       driver: json-file

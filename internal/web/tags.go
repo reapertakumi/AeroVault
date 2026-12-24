@@ -164,3 +164,14 @@ func (s *Server) handleTagItems(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+// handleTagsOf: POST /api/tags/of {paths} -> {"tags": {path: [ids]}}
+func (s *Server) handleTagsOf(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paths []string `json:"paths"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tags": s.Tags.Of(userFrom(r).ID, req.Paths)})
+}

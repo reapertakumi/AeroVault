@@ -662,11 +662,15 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 <div id="selbar" class="hidden">
   <span id="sel-count"></span>
   <button class="icon-btn" id="sel-download" title="Download"><svg class="ic"><use href="/assets/icons.svg#i-download"/></svg></button>
-  <button class="icon-btn" id="sel-move" title="Move"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg></button>
+  <button class="icon-btn" id="sel-edit" title="Edit"><svg class="ic"><use href="/assets/icons.svg#i-sliders-horizontal"/></svg></button>
+  <button class="icon-btn" id="sel-move" title="Move to…"><svg class="ic"><use href="/assets/icons.svg#i-folder-input"/></svg></button>
+  <button class="icon-btn" id="sel-copy" title="Copy to…"><svg class="ic"><use href="/assets/icons.svg#i-copy"/></svg></button>
   <button class="icon-btn" id="sel-tag" title="Tags…"><svg class="ic"><use href="/assets/icons.svg#i-tag"/></svg></button>
   <button class="icon-btn" id="sel-album" title="Add to album"><svg class="ic"><use href="/assets/icons.svg#i-book-image"/></svg></button>
+  <button class="icon-btn hidden" id="sel-unalbum" title="Remove from album"><svg class="ic"><use href="/assets/icons.svg#i-image-minus"/></svg></button>
   <button class="icon-btn" id="sel-rename" title="Rename all"><svg class="ic"><use href="/assets/icons.svg#i-text-cursor-input"/></svg></button>
   <button class="icon-btn danger" id="sel-delete" title="Delete"><svg class="ic"><use href="/assets/icons.svg#i-trash-2"/></svg></button>
+  <button class="icon-btn" id="sel-more" title="More"><svg class="ic"><use href="/assets/icons.svg#i-ellipsis-vertical"/></svg></button>
   <span class="divider"></span>
   <button class="icon-btn" id="sel-clear" title="Clear selection"><svg class="ic"><use href="/assets/icons.svg#i-x"/></svg></button>
   <button class="sel-all" id="sel-all"></button>
@@ -991,6 +995,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
 <script src="/assets/hash.js"></script>
 <script src="/assets/passkey.js"></script>
 <script src="/assets/drive.js"></script>
+<script src="/assets/edit.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

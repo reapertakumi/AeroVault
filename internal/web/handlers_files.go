@@ -207,6 +207,74 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// handleCopy: POST /api/files/copy {from, to}: to is the folder it goes into.
+// A taken name gets " (2)" added. Returns the path of the copy.
+func (s *Server) handleCopy(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	root, ok := s.userRoot(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	from, err := files.CleanRel(req.From)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	dir, err := files.CleanRel(req.To)
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	dirAbs, _ := files.Resolve(root, dir)
+	if fi, err := os.Stat(dirAbs); err != nil || !fi.IsDir() {
+		jsonErr(w, http.StatusBadRequest, "that folder is not there any more")
+		return
+	}
+	to := path.Join(dir, freeName(dirAbs, path.Base(from)))
+	var size int64
+	err = s.Files.CopyItem(r.Context(), u.ID, root, from, to, func(n int64) error {
+		size = n
+		return s.Files.CheckQuota(u.ID, u.QuotaBytes, n+s.Uploads.PendingBytes(u.ID))
+	})
+	if err != nil {
+		fileErr(w, err)
+		return
+	}
+	s.act(r, "copy", from, to, size)
+	s.arrived(u.ID, root, to)
+	writeJSON(w, http.StatusCreated, map[string]any{"path": to})
+}
+
+// arrived notes a file, or everything in a folder, that AeroVault itself put
+// there. The auto-sort rules leave it alone: the user chose the place.
+func (s *Server) arrived(userID int64, root, rel string) {
+	abs, err := files.Resolve(root, rel)
+	if err != nil {
+		return
+	}
+	root = filepath.Clean(root)
+	filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		sub, _ := filepath.Rel(root, p)
+		sub = "/" + filepath.ToSlash(sub)
+		s.Thumbs.Warm(userID, sub, p)
+		s.Files.Index.Update(userID, sub, p)
+		if p == abs {
+			go s.notePlace(userID, sub, p)
+		}
+		return nil
+	})
+}
+
 // handleDelete moves items to the trash (?forever=1 deletes them for good).
 // It returns the trash items so the UI can offer Undo.
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {

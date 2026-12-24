@@ -39,6 +39,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/tags"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
+	"github.com/reapertakumi/aerovault/internal/video"
 	"github.com/reapertakumi/aerovault/internal/web"
 )
 
@@ -182,12 +183,17 @@ func main() {
 	styles := files.NewStyles(database)
 	trash := files.NewTrash(database, fsvc, styles)
 	versions := files.NewVersions(database, fsvc)
+	vids := video.New(filepath.Join(cfg.DataDir, "playable"), fsvc.TmpDir())
+	if !vids.OK() {
+		log.Print("no ffmpeg found: videos can't be converted or edited")
+	}
 	go func() { // age out trash and old versions: at start, then hourly
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
 			trash.Purge(time.Now())
 			versions.CleanAll(time.Now())
+			vids.Clean(time.Now())
 			select {
 			case <-ctx.Done():
 				return
@@ -198,7 +204,7 @@ func main() {
 	acts := activity.New(database)
 	go acts.Run(ctx)
 	srv := &web.Server{
-		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(), Activity: acts,
+		Cfg: cfg, Store: store, Files: fsvc, Thumbs: tsvc, Video: vids, Trash: trash, Styles: styles, Version: version, Release: release, Hashes: files.NewHashes(), Activity: acts,
 		Shares: shares.New(database), Photos: photos.New(database), Tags: tags.New(database), Brand: branding.New(database), Rules: autosort.New(database), Offsite: off, Alerts: alerts.New(database), Guard: guard.New(database),
 		Versions: versions, Dups: files.NewDuplicates(), Health: health.New("Files", cfg.DataDir, "Backups", cfg.BackupDir),
 		Uploads: files.NewUploads(fsvc), Backups: bm, Limiter: auth.NewLimiter(),

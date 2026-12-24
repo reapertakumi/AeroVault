@@ -14,8 +14,15 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.release=${RELEASE}" -o /out/aerovault ./cmd/aerovault \
  && mkdir -p /out/data /out/backups
 
+# A small ffmpeg (about 15 MB) that converts, trims and captions videos.
+FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS ffmpeg
+ARG TARGETARCH=arm64
+COPY scripts/build-ffmpeg.sh /build-ffmpeg.sh
+RUN sh /build-ffmpeg.sh $TARGETARCH /out/ffmpeg
+
 FROM scratch
 COPY --from=build /out/aerovault /aerovault
+COPY --from=ffmpeg /out/ffmpeg /ffmpeg
 COPY --from=build --chown=1000:1000 /out/data /data
 COPY --from=build --chown=1000:1000 /out/backups /backups
 USER 1000:1000

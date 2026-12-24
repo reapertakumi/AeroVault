@@ -367,10 +367,14 @@
 
   // ---------- routing ----------
   const VIEWS = ['home', 'files', 'search', 'photos', 'shared', 'tags', 'trash', 'activity', 'storage', 'admin', 'settings'];
+  let routed = '';
   function route() {
     const h = location.hash || '#/home';
     closeMenu();
     closeViewer(); // Back in the browser
+    if (studio) studio.close(true);
+    if (h !== routed && !h.startsWith('#/files') && selected.size) { selected.clear(); refreshSel(); }
+    routed = h;
     if (h.startsWith('#/files')) {
       const p = h.slice(7).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } }).join('/');
       const next = p.replace(/\/+$/, '') || '/';
@@ -750,6 +754,7 @@
     return [
       { icon: f.isDir ? 'folder-input' : 'external-link', label: 'Open', run: () => open(f, p) },
       editable(f) && { icon: 'square-pen', label: 'Edit', run: () => openEditor({ ...f, path: p }) },
+      !f.isDir && canEditMedia(f.name) && { icon: 'sliders-horizontal', label: 'Edit', run: () => editMedia([{ ...f, path: p }]) },
       { icon: 'download', label: f.isDir ? 'Download as .zip' : 'Download', run: () => download(f, p) },
       { icon: f.starred ? 'star-off' : 'star', label: f.starred ? 'Unstar' : 'Star', run: () => setStar({ ...f, path: p }, !f.starred) },
       { icon: 'share-2', label: 'Share…', run: () => openShare(p, f.isDir) },
@@ -760,6 +765,7 @@
       !f.isDir && ext(f.name) === 'zip' && { icon: 'package', label: 'Extract here', run: () => unzipItem(p) },
       !f.isDir && /image|video/.test(kindOf(f.name)) && { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum(selected.has(p) && selected.size > 1 ? [...selected] : [p]) },
       { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([p]) },
+      { icon: 'copy', label: 'Copy to…', run: () => pickAndCopy([p]) },
       !f.isDir && { icon: 'history', label: f.versions ? `Versions (${f.versions})` : 'Versions…', run: () => openVersions({ ...f, path: p }) },
       !f.isDir && phoneMenu(f, p),
       f.isDir && { icon: 'palette', label: 'Color & icon…', run: () => editStyle(f, p) },
@@ -792,9 +798,16 @@
   }
 
   // ---------- selection ----------
+  // What can be ticked on the page that is open: the folder, the photos shown,
+  // or an album.
+  const ticking = () => (view === 'files' ? 'files' : view === 'photos' && (photoPanel === 'timeline' || photoPanel === 'album') ? photoPanel : '');
+  const pickable = () => {
+    const w = ticking();
+    return w === 'files' ? shown.map((f) => ({ ...f, path: join(cwd, f.name) })) : w === 'timeline' ? photoList : w === 'album' && albumNow ? albumNow.items : [];
+  };
   function toggleSel(p, range) {
-    if (range && lastClicked && view === 'files') {
-      const paths = shown.map((f) => join(cwd, f.name));
+    if (range && lastClicked && ticking()) {
+      const paths = pickable().map((f) => f.path);
       const [a, b] = [paths.indexOf(lastClicked), paths.indexOf(p)].sort((x, y) => x - y);
       if (a >= 0 && b >= 0) for (let i = a; i <= b; i++) selected.add(paths[i]);
     } else if (selected.has(p)) selected.delete(p);
@@ -803,21 +816,34 @@
     refreshSel();
   }
   function refreshSel() {
-    document.querySelectorAll('#items [data-path]').forEach((n) => n.classList.toggle('sel', selected.has(n.dataset.path)));
+    document.querySelectorAll('#items [data-path], #view-photos .ph[data-path]').forEach((n) => n.classList.toggle('sel', selected.has(n.dataset.path)));
     updateSelbar();
   }
   function updateSelbar() {
-    const on = view === 'files' && selected.size > 0;
-    reveal($('selbar'), !!on);
-    $('items').classList.toggle('selecting', on);
+    const where = ticking(), on = !!where && selected.size > 0;
+    reveal($('selbar'), on);
+    $('items').classList.toggle('selecting', on && where === 'files');
+    $('view-photos').classList.toggle('selecting', on && where !== 'files');
     if (!on) return;
     $('sel-count').textContent = selected.size + ' selected';
     $('sel-all').textContent = allSelected() ? 'Deselect all' : 'Select all';
+    $('sel-edit').classList.toggle('hidden', !selMedia().length);
+    $('sel-unalbum').classList.toggle('hidden', where !== 'album');
+    if (where !== 'files') markDays();
   }
-  const allSelected = () => shown.length > 0 && shown.every((f) => selected.has(join(cwd, f.name)));
+  // the tick of a day is on when all of its photos are
+  function markDays() {
+    for (const sec of $('timeline').children) {
+      const list = dayItems(sec.dataset.key);
+      sec.querySelector('.day-tick').classList.toggle('on', list.length > 0 && list.every((m) => selected.has(m.path)));
+    }
+  }
+  const dayItems = (day) => photoList.filter((m) => m.day === day);
+  const allSelected = () => { const l = pickable(); return l.length > 0 && l.every((f) => selected.has(f.path)); };
+  const selMedia = () => [...selected].filter((p) => canEditMedia(base(p)));
   $('sel-all').onclick = () => {
     if (allSelected()) selected.clear();
-    else shown.forEach((f) => selected.add(join(cwd, f.name)));
+    else pickable().forEach((f) => selected.add(f.path));
     refreshSel();
   };
   $('sel-clear').onclick = () => { selected.clear(); refreshSel(); };
@@ -825,6 +851,27 @@
   $('sel-move').onclick = () => pickAndMove([...selected]);
   $('sel-rename').onclick = () => openBulkRename([...selected]);
   $('sel-tag').onclick = () => openTags([...selected]);
+  $('sel-copy').onclick = () => pickAndCopy([...selected]);
+  $('sel-edit').onclick = () => {
+    const by = new Map(pickable().map((f) => [f.path, f]));
+    editMedia(selMedia().map((p) => by.get(p) || { path: p, name: base(p), size: 0, mtime: 0 }));
+  };
+  $('sel-unalbum').onclick = async () => {
+    const id = albumNow.id, paths = [...selected];
+    try { await api('POST', `/api/albums/${id}/items`, { paths, remove: true }); } catch (e) { return toast(e.message, true); }
+    selected.clear(); refreshSel(); loadAlbum(id);
+    toast(`Took ${paths.length} item${paths.length === 1 ? '' : 's'} out of the album`);
+  };
+  // phones: what does not fit in the bar
+  $('sel-more').onclick = (e) => menuFrom(e.currentTarget, [
+    { icon: 'check', label: allSelected() ? 'Deselect all' : 'Select all', run: () => $('sel-all').click() },
+    '-',
+    { icon: 'copy', label: 'Copy to…', run: () => $('sel-copy').click() },
+    { icon: 'book-image', label: 'Add to album…', run: () => $('sel-album').click() },
+    ticking() === 'album' && { icon: 'image-minus', label: 'Remove from album', run: () => $('sel-unalbum').click() },
+    { icon: 'tag', label: 'Tags…', run: () => $('sel-tag').click() },
+    { icon: 'text-cursor-input', label: 'Rename all…', run: () => $('sel-rename').click() },
+  ]);
   $('sel-album').onclick = () => {
     const media = [...selected].filter((p) => /image|video/.test(kindOf(base(p))));
     if (!media.length) return toast('Select photos or videos to add them to an album', true);
@@ -833,7 +880,7 @@
   $('sel-download').onclick = () => {
     const list = [...selected];
     if (list.length === 1) {
-      const f = shown.find((x) => join(cwd, x.name) === list[0]);
+      const f = pickable().find((x) => x.path === list[0]);
       if (f) return download(f, list[0]);
     }
     location.href = '/api/files/zip?' + list.map((p) => 'p=' + q(p)).join('&');
@@ -1066,11 +1113,32 @@
     refreshCurrent();
   }
 
+  // Copy to…: into any folder, the same one too (then with " (2)" in the name)
+  async function pickAndCopy(paths) {
+    const what = paths.length === 1 ? '"' + base(paths[0]) + '"' : paths.length + ' items';
+    const dest = await chooseFolder(`Copy ${what} to`, view === 'files' ? cwd : parent(paths[0]), 'Copy here');
+    if (!dest) return;
+    const slow = setTimeout(() => toast(`Copying ${what}…`), 600);
+    let ok = 0;
+    for (const p of paths) { // one after the other: the disk is the slow part
+      try { await api('POST', '/api/files/copy', { from: p, to: dest }); ok++; }
+      catch (e) { toast(`${base(p)}: ${e.message}`, true); }
+    }
+    clearTimeout(slow);
+    if (ok) {
+      const into = dest === '/' ? 'My files' : base(dest);
+      toast(`Copied ${ok} item${ok > 1 ? 's' : ''} to ${into}`, false, { label: 'Open', run: () => { location.hash = filesHash(dest); } });
+      if (ok === paths.length) { for (const p of paths) selected.delete(p); refreshSel(); }
+    }
+    refreshCurrent();
+    loadMe().catch(() => {});
+  }
+
   function refreshCurrent() {
     if (view === 'files') loadFiles();
     else if (view === 'trash') loadTrash();
     else if (view === 'storage') loadStorage();
-    else if (view === 'photos') loadPhotos();
+    else if (view === 'photos') ({ timeline: loadPhotos, albums: loadAlbums, album: () => loadAlbum(albumNow.id) }[photoPanel] || (() => {}))();
     else if (view === 'search') runSearch($('search').value);
     else if (view === 'tags') loadTagView(tagViewID);
   }
@@ -1137,11 +1205,12 @@
     if (isOpen($('editor'))) return editorKey(e);
     if (isOpen($('viewer'))) return viewerKey(e);
     if (document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
-    if (view !== 'files') return;
-    if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); shown.forEach((f) => selected.add(join(cwd, f.name))); refreshSel(); }
+    if (studio && studio.isOpen()) return;
+    if (!ticking()) return;
+    if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); pickable().forEach((f) => selected.add(f.path)); refreshSel(); }
     else if (e.key === 'Escape') { selected.clear(); refreshSel(); closeMenu(); }
     else if ((e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) && selected.size) deletePaths([...selected]);
-    else if (e.key === 'F2' && selected.size === 1) { const p = [...selected][0]; renameItem(p, shown.find((f) => join(cwd, f.name) === p)?.isDir); }
+    else if (e.key === 'F2' && selected.size === 1) { const p = [...selected][0]; renameItem(p, pickable().find((f) => f.path === p)?.isDir); }
     else if (e.key === '/' ) { e.preventDefault(); $('search').focus(); }
   });
 
@@ -1393,6 +1462,11 @@
     if (key === mediaKey) return; // already on the page
     mediaKey = key;
     media = d.items;
+    if (selected.size && ticking() === 'timeline') { // gone meanwhile
+      const there = new Set(media.map((m) => m.path));
+      for (const p of selected) if (!there.has(p)) selected.delete(p);
+      updateSelbar();
+    }
     const keep = new Set(media.map(photoKey));
     for (const k of phOf.keys()) if (!keep.has(k)) phOf.delete(k);
     renderPhotos();
@@ -1424,23 +1498,43 @@
   function photoBox(m) {
     const key = photoKey(m);
     let ph = phOf.get(key);
-    if (ph) { ph._m = m; return ph; }
+    if (ph) { ph._m = m; ph.classList.toggle('sel', selected.has(m.path)); return ph; }
     ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
     ph._m = m;
     addPreview(ph, m, m.path);
-    ph.onclick = () => openViewer(photoList, photoList.indexOf(ph._m));
+    wirePick(ph, m, () => openViewer(photoList, photoList.indexOf(ph._m)));
     ph.oncontextmenu = (e) => {
       e.preventDefault();
       openMenu(e.clientX, e.clientY, [
-        { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
-        { icon: 'download', label: 'Download', run: () => download(m, m.path) },
-        { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum([m.path]) },
+        ...photoMenu(m),
         '-',
         { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
       ]);
     };
     phOf.set(key, ph);
     return ph;
+  }
+  const photoMenu = (m) => [
+    canEditMedia(m.name) && { icon: 'sliders-horizontal', label: 'Edit', run: () => editMedia([m]) },
+    { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
+    { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+    { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum([m.path]) },
+    { icon: 'folder-input', label: 'Move to…', run: () => pickAndMove([m.path]) },
+    { icon: 'copy', label: 'Copy to…', run: () => pickAndCopy([m.path]) },
+    { icon: 'check', label: selected.has(m.path) ? 'Deselect' : 'Select', run: () => toggleSel(m.path) },
+  ];
+  // A photo with its tick. Once something is ticked a tap anywhere on a photo
+  // ticks it too; Shift ticks everything in between.
+  function wirePick(ph, m, open) {
+    ph.dataset.path = m.path;
+    ph.classList.toggle('sel', selected.has(m.path));
+    const tick = el('span', { class: 'tick', title: 'Select' }, icon('check'));
+    ph.append(tick);
+    ph.onclick = (e) => {
+      if (tick.contains(e.target) || selected.size || e.ctrlKey || e.metaKey) return toggleSel(m.path, e.shiftKey);
+      lastClicked = m.path;
+      open();
+    };
   }
   function morePhotos() {
     const tl = $('timeline');
@@ -1449,16 +1543,24 @@
     for (let i = photoShown; i < end; i++) {
       const m = photoList[i];
       if (!lastMonth || lastMonth.dataset.key !== m.day) {
-        lastMonth = el('section', { class: 'month', 'data-key': m.day }, el('h2', {}, m.day, el('span', {}, String(dayCount.get(m.day)))), el('div', { class: 'mgrid' }));
+        const all = el('button', { type: 'button', class: 'day-tick', title: 'Select all of ' + m.day, 'aria-label': 'Select all of ' + m.day }, icon('check'));
+        all.onclick = () => {
+          const list = dayItems(m.day), on = !list.every((x) => selected.has(x.path));
+          for (const x of list) { if (on) selected.add(x.path); else selected.delete(x.path); }
+          refreshSel();
+        };
+        lastMonth = el('section', { class: 'month', 'data-key': m.day }, el('h2', {}, all, m.day, el('span', {}, String(dayCount.get(m.day)))), el('div', { class: 'mgrid' }));
         tl.append(lastMonth);
       }
       lastMonth.lastElementChild.append(photoBox(m));
     }
     photoShown = end;
+    if (selected.size) markDays();
   }
   for (const [id, f] of [['ph-all', 'all'], ['ph-img', 'img'], ['ph-vid', 'vid']]) {
     $(id).onclick = () => {
       photoFilter = f;
+      if (selected.size) { selected.clear(); refreshSel(); }
       document.querySelectorAll('#ph-filter button').forEach((b) => b.classList.toggle('on', b.id === id));
       turn({ out: $('ph-timeline'), load: renderPhotos, same: true, swap: () => {} });
     };
@@ -1539,6 +1641,7 @@
   async function loadAlbum(id) {
     let d;
     try { d = await api('GET', '/api/albums/' + id); } catch (e) { toast(e.message, true); location.hash = '#/photos/albums'; return; }
+    if (location.hash !== '#/photos/albums/' + id) return; // left meanwhile
     albumNow = d;
     document.title = d.name + ' · ' + window.avTheme.name();
     $('photos-title').textContent = d.name;
@@ -1547,21 +1650,22 @@
     $('album-grid').replaceChildren(...d.items.map((m, i) => {
       const ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
       addPreview(ph, m, m.path);
-      ph.onclick = () => openViewer(d.items, i);
+      wirePick(ph, m, () => openViewer(d.items, i));
       ph.oncontextmenu = (e) => {
         e.preventDefault();
         openMenu(e.clientX, e.clientY, [
-          { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
-          { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+          ...photoMenu(m),
           { icon: 'image', label: 'Use as cover', run: async () => { await api('POST', '/api/albums/' + id, { cover: m.path }).catch((err) => toast(err.message, true)); toast('Cover set'); } },
           '-',
           { icon: 'x', label: 'Remove from album', run: async () => {
             try { await api('POST', `/api/albums/${id}/items`, { paths: [m.path], remove: true }); loadAlbum(id); } catch (err) { toast(err.message, true); }
           } },
+          { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
         ]);
       };
       return ph;
     }));
+    updateSelbar();
   }
   $('alb-menu').onclick = () => menuFrom($('alb-menu'), [
     { icon: 'pencil', label: 'Rename album', run: async () => {
@@ -1577,6 +1681,40 @@
       try { await api('DELETE', '/api/albums/' + albumNow.id); location.hash = '#/photos/albums'; } catch (e) { toast(e.message, true); }
     } },
   ]);
+
+  // ---------- photo and video editor (edit.js) ----------
+  const canEditMedia = (name) => (kindOf(name) === 'image' && ext(name) !== 'gif') || (kindOf(name) === 'video' && !!meInfo.video);
+  let studio = null;
+  // editMedia opens the editor: several photos get the same changes, videos
+  // are edited one at a time.
+  function editMedia(items) {
+    const pics = items.filter((f) => kindOf(f.name) === 'image');
+    const vids = items.length - pics.length;
+    if (!pics.length && vids > 1) return toast('Videos are edited one at a time: select just one', true);
+    if (pics.length && vids) toast('Videos are edited one at a time: only the photos are opened');
+    if (!studio) {
+      studio = window.avStudio({ $, el, icon, api, toast, modal, reveal, isOpen, menuFrom, ext, base, parent, join, q, contentURL, thumbURL, fmtSize, calm, playable, retention: keepsOld,
+        done: (paths) => { if (selected.size) { selected.clear(); refreshSel(); } mediaKey = ''; refreshCurrent(); loadMe().catch(() => {}); return paths; } });
+    }
+    if (pics.length) studio.photos(pics); else studio.video(items[0]);
+  }
+  // whether a replaced file is kept under Versions
+  async function keepsOld() {
+    try { return (await api('GET', '/api/me/retention')).mode !== 'off'; } catch { return true; }
+  }
+  // playable makes sure there is a copy of a video this browser can show, and
+  // tells how far it is. It stops asking when alive() says so.
+  async function playable(f, tell, alive) {
+    for (let n = 0; ; n++) {
+      const st = await api('POST', '/api/video/play?path=' + q(f.path));
+      if (!alive()) return null;
+      if (st.state === 'ready') return '/api/video/play?path=' + q(f.path) + '&v=' + f.mtime + '-' + (f.size || 0);
+      if (st.state === 'failed') throw new Error(st.error);
+      tell(st);
+      await nap(!n ? 300 : st.state === 'waiting' ? 2000 : 900);
+      if (!alive()) return null;
+    }
+  }
 
   // ---------- photo map ----------
   // A small map of OpenStreetMap tiles with the photos that carry a GPS
@@ -1724,6 +1862,7 @@
     if (menuOpen()) closeMenu();
     else if (dlg) dlg.close('');
     else if (isOpen($('viewer'))) closeViewer();
+    else if (studio && studio.isOpen()) studio.close();
     else if (isOpen($('editor'))) closeEditor();
     else if (selected.size) { selected.clear(); refreshSel(); }
     else return false;
@@ -1942,7 +2081,8 @@
     $('v-meta').textContent = `${vIndex + 1} of ${vItems.length} · ${fmtSize(f.size)}` + (f.mtime ? ' · ' + dateTimeFmt.format(new Date(f.mtime * 1000)) : '');
     $('v-download').href = contentURL(p, true);
     $('v-open').href = contentURL(p);
-    $('v-edit').classList.toggle('hidden', !editable(f));
+    $('v-edit').classList.toggle('hidden', !editable(f) && !canEditMedia(f.name));
+    $('v-edit').replaceChildren(icon(editable(f) ? 'square-pen' : 'sliders-horizontal'));
     $('v-star').classList.toggle('on', !!f.starred);
     $('v-star').title = f.starred ? 'Unstar' : 'Star';
     $('v-star').replaceChildren(icon(f.starred ? 'star-off' : 'star'));
@@ -1972,23 +2112,13 @@
         setTimeout(() => node.classList.remove('wait'), 2500);
       }
       node.onerror = () => node.replaceWith(fileCard(f, p, 'Your browser cannot play this video format. Download it to play it in VLC or another player.'));
-      // A browser without an HEVC (H.265) decoder plays the sound but no picture:
-      // iPhones record HEVC by default, so say what is going on instead of a black box.
+      // A browser without an HEVC (H.265) decoder plays the sound but no picture.
+      // iPhones record HEVC by default: the Pi makes a copy that plays everywhere.
       const vid = node;
       vid.addEventListener('loadedmetadata', () => shape(vid, vid.videoWidth, vid.videoHeight, 1400));
       setTimeout(() => { if (vid.isConnected && vMedia === vid) vid.src = contentURL(p); }, thumb && !calm.matches ? VIDEO_WAIT : 0);
-      vid.addEventListener('loadeddata', () => {
-        if (vid.videoWidth || !vid.isConnected) return;
-        const note = el('div', { class: 'v-note' }, icon('info'), el('div', {},
-          el('b', {}, 'This browser can\u2019t show the picture of this video.'),
-          el('div', {}, 'It is most likely HEVC (H.265), the format iPhones record in by default. Safari, and Chrome or Edge on computers with hardware HEVC support, can play it. Or download it and use VLC.')),
-          el('a', { class: 'btn small', href: contentURL(p, true) }, icon('download'), 'Download'));
-        vid.classList.remove('sized');
-        const wrap = el('div', { class: 'v-video' });
-        vid.before(wrap);
-        wrap.append(note, vid);
-        vid.play().catch(() => {});
-      }, { once: true });
+      vid.addEventListener('loadeddata', () => { if (!vid.videoWidth) convert(f, vid, true); }, { once: true });
+      if (meInfo.video) node.onerror = () => { if (!vid._made) convert(f, vid, false); };
     } else if (k === 'audio') {
       node = el('div', { class: 'v-file' }, iconFor(f.name), el('audio', { controls: true, autoplay: true, src: contentURL(p) }));
     } else if (k === 'pdf') {
@@ -2006,6 +2136,45 @@
     }
     stage.replaceChildren(node);
     vMedia = node;
+  }
+  // convert swaps a video this browser can't show for a copy the Pi makes. It
+  // is kept, so it only takes time once.
+  async function convert(f, vid, sound) {
+    if (!vid.isConnected || vMedia !== vid) return;
+    const why = sound ? 'This video is HEVC (H.265), as iPhones record it, and this browser can\u2019t show that.' : 'This browser can\u2019t play this kind of video.';
+    if (!meInfo.video) {
+      vid.onerror = null;
+      const card = fileCard(f, f.path, why + ' Download it to play it in VLC.');
+      land(); vid.replaceWith(card); vMedia = card;
+      return;
+    }
+    vid.pause();
+    const bar = el('i'), text = el('div', { class: 'muted' }, 'Starting…');
+    const box = el('div', { class: 'v-file v-convert' }, icon('film'), el('h3', {}, 'Making a copy that plays here'),
+      el('div', { class: 'muted' }, why + ' Your original stays as it is, and next time it plays at once.'),
+      el('div', { class: 'meter' }, bar), text,
+      el('a', { class: 'btn', href: contentURL(f.path, true) }, icon('download'), 'Download the original'));
+    land(); vid.replaceWith(box); vMedia = box;
+    const began = Date.now(), alive = () => vMedia === box && isOpen($('viewer'));
+    try {
+      const url = await playable(f, (st) => {
+        bar.style.width = Math.round(st.progress * 100) + '%';
+        const left = st.progress > 0.04 ? (Date.now() - began) / 1000 * (1 / st.progress - 1) : 0;
+        text.textContent = st.state === 'waiting' ? (Date.now() - began > 1500 ? 'Waiting for another video to finish…' : 'Starting…')
+          : `${Math.round(st.progress * 100)}%` + (left ? ` · about ${left < 60 ? 'a minute' : Math.ceil(left / 60) + ' minutes'} left` : '');
+      }, alive);
+      if (!url) return;
+      const v = el('video', { controls: true, autoplay: true, playsinline: true, src: url });
+      v._made = true;
+      v.addEventListener('loadedmetadata', () => shape(v, v.videoWidth, v.videoHeight, 1400));
+      v.onerror = () => { const c = fileCard(f, f.path, 'This video can\u2019t be played here. Download it to play it in VLC.'); v.replaceWith(c); if (vMedia === v) vMedia = c; };
+      box.replaceWith(v);
+      vMedia = v;
+    } catch (e) {
+      if (!alive()) return;
+      const card = fileCard(f, f.path, 'It could not be converted: ' + e.message + '. Download it to play it in VLC.');
+      box.replaceWith(card); vMedia = card;
+    }
   }
   function fileCard(f, p, msg) {
     return el('div', { class: 'v-file' }, iconFor(f.name), el('h3', {}, f.name), el('div', { class: 'muted' }, msg),
@@ -2050,7 +2219,11 @@
     if (!vItems.length) closeViewer(); else renderViewer();
   };
   $('v-versions').onclick = () => openVersions(vItems[vIndex]);
-  $('v-edit').onclick = () => { const f = vItems[vIndex]; closeViewer(); openEditor(f); };
+  $('v-edit').onclick = () => {
+    const f = vItems[vIndex];
+    closeViewer();
+    if (editable(f)) openEditor(f); else editMedia([f]);
+  };
   $('v-star').onclick = async () => {
     const f = vItems[vIndex];
     if (await setStar(f, !f.starred)) {
@@ -4576,10 +4749,11 @@
   let tagColor = TAG_COLORS[5];
   async function openTags(paths) {
     if (!paths.length) return;
-    // which tags the items have now: from the open folder, or asked for
+    // which tags the items have now
     const now = new Map(); // tag id -> how many of the items have it
-    const known = new Map([...entries.map((f) => [join(cwd, f.name), f.tags || []]), ...tagViewItems.map((f) => [f.path, f.tags || []])]);
-    for (const p of paths) for (const id of known.get(p) || []) now.set(id, (now.get(id) || 0) + 1);
+    let have = {};
+    try { have = (await api('POST', '/api/tags/of', { paths })).tags; } catch (e) { return toast(e.message, true); }
+    for (const p of paths) for (const id of have[p] || []) now.set(id, (now.get(id) || 0) + 1);
     const want = new Map(); // tag id -> true/false/undefined (unchanged)
     const d = $('tag-dlg');
     $('tag-dlg-title').textContent = paths.length === 1 ? `Tags for "${base(paths[0])}"` : `Tags for ${paths.length} items`;

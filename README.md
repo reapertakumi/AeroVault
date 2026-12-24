@@ -31,7 +31,7 @@ A small, fast self-hosted cloud for the Raspberry Pi 5. One Go binary, SQLite, D
 - **Search** across all folders: every word must match in any order, accents and capitals ignored, matches in folder names count; filter by type, date, size and folder. It also looks **inside files** (text, Markdown, CSV, code, Word, Excel, PowerPoint, OpenDocument) using a full-text index kept up to date in the background, so it stays fast with thousands of documents
 - Backups: nightly incremental snapshots, a "Backup now" button, `.tar.zst` download, an **encrypted off-site copy** to any S3-compatible storage, optional rclone push to S3/B2/Drive. Every backup is **test-restored** automatically
 - **Access from outside** safely with Tailscale or Cloudflare Tunnel (ready-made in `docker-compose.yml`), and a built-in check with speed test to confirm it works from your phone
-- About 15 MB image, about 20–30 MB RAM idle
+- About 30 MB image (half of it ffmpeg, for videos), about 20–30 MB RAM idle
 
 Every push to GitHub is tested. Images for `linux/arm64` are published to `ghcr.io/reapertakumi/aerovault` as `:latest` (from `main`) and `:experimental` (from the `experimental` branch), plus `:X.Y.Z` for `vX.Y.Z` tags. To try experimental builds, use `image: ghcr.io/reapertakumi/aerovault:experimental` in `docker-compose.yml`. The matching Android app is on the [android-experimental](https://github.com/reapertakumi/AeroVault/releases/tag/android-experimental) release.
 
@@ -197,6 +197,14 @@ To make them fast on a Pi:
 - JPEGs are decoded straight at 1/2, 1/4 or 1/8 size (as the JPEG format allows), so a 12 MP phone photo needs about 1/64 of the memory and much less work. 48 MP photos now get previews too.
 - Every photo you upload, in the web app or over WebDAV, gets its thumbnail made in the background right away. A few minutes after start, AeroVault also makes the missing ones for photos already there (once; it yields to anyone browsing). Renders run one per CPU core at most.
 - When you upload a video in the web app, your browser grabs a frame from the file on your device and stores it as the poster, so the video is never downloaded again for it. Videos added another way get their poster the first time you see them. JPEG, PNG, GIF and WebP get server-side thumbnails. AVIF/HEIC are shown by browsers that support them. Videos play directly in the browser. Tested in Chromium: H.264 (MP4, MOV, MKV), VP9 and AV1 play; AVI/XviD does not (you get a download button). HEVC/H.265, the iPhone default, only shows a picture in Safari or in Chrome/Edge on computers with hardware HEVC decoding; elsewhere the viewer explains this and plays the sound. MKV files with AC3/DTS audio play without sound in Chrome.
+
+## Videos
+
+iPhones record HEVC (H.265), which many browsers can't show. The first time you open such a video where it doesn't play, AeroVault makes an H.264 copy (at most 1920 pixels on the long side) with ffmpeg and plays that; after that it opens at once. Your original is never touched. The copies live in `<data>/playable`, are not part of backups, and are deleted after 60 days without use or beyond 10 GB.
+
+*Edit* on a video trims it and adds captions, *Edit* on photos has filters, light, colour, curves and text, also for several photos at once. Both save as a copy or over the original; the old one then goes to *Versions* (if you keep versions). A trim without captions keeps the exact quality. Captions are drawn into the picture, so the video is encoded again.
+
+One video is worked on at a time, at the lowest priority. A 4K video with captions needs about 600 MB of RAM for that time, so the compose file has `mem_limit: 1g`: **raise it in your own `docker-compose.yml` if it is lower**. The image brings its own small ffmpeg (`scripts/build-ffmpeg.sh`); `AV_FFMPEG` points to another one, and `AV_FFMPEG=off` turns this off.
 
 ## Icons
 

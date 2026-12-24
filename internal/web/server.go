@@ -31,6 +31,7 @@ import (
 	"github.com/reapertakumi/aerovault/internal/tags"
 	"github.com/reapertakumi/aerovault/internal/thumbs"
 	"github.com/reapertakumi/aerovault/internal/update"
+	"github.com/reapertakumi/aerovault/internal/video"
 )
 
 //go:embed static
@@ -65,7 +66,8 @@ type Server struct {
 	Tags     *tags.Store
 	Brand    *branding.Store
 	Rules    *autosort.Store
-	Sorter   *sorter // made by Handler when Rules is set
+	Video    *video.Service // nil or without ffmpeg: videos are left as they are
+	Sorter   *sorter        // made by Handler when Rules is set
 
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
@@ -88,6 +90,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.Rules != nil && s.Sorter == nil {
 		s.Sorter = newSorter(s)
+	}
+	if s.Video.OK() {
+		s.Thumbs.Poster = s.Video.Poster
 	}
 	static, _ := fs.Sub(staticFS, "static")
 	assets := newAssetStore(static)
@@ -176,12 +181,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/files/tree", a(s.handleTree))
 	mux.Handle("POST /api/files/mkdir", a(s.handleMkdir))
 	mux.Handle("POST /api/files/move", a(s.handleMove))
+	mux.Handle("POST /api/files/copy", a(s.handleCopy))
 	mux.Handle("POST /api/files/delete", a(s.handleDelete))
 	mux.Handle("POST /api/files/unzip", a(s.handleUnzip))
 	mux.Handle("GET /api/thumb", a(s.handleThumb))
 	mux.Handle("GET /api/size", a(s.handleSize))
 	mux.Handle("POST /api/thumb", a(s.handlePoster))
 	mux.Handle("GET /api/media", a(s.handleMedia))
+	mux.Handle("GET /api/video", a(s.handleVideoInfo))
+	mux.Handle("POST /api/video/play", a(s.handleVideoPlay))
+	mux.Handle("GET /api/video/play", a(s.handleVideoPlayable))
+	mux.Handle("POST /api/video/edit", a(s.handleVideoEdit))
+	mux.Handle("GET /api/video/jobs/{id}", a(s.handleVideoJob))
+	mux.Handle("DELETE /api/video/jobs/{id}", a(s.handleVideoStop))
 	mux.Handle("GET /api/places", a(s.handlePlaces))
 	mux.Handle("GET /api/albums", a(s.handleAlbums))
 	mux.Handle("POST /api/albums", a(s.handleAlbumCreate))
@@ -191,6 +203,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/albums/{id}/items", a(s.handleAlbumItems))
 	mux.Handle("GET /api/tags", a(s.handleTags))
 	mux.Handle("POST /api/tags", a(s.handleTagCreate))
+	mux.Handle("POST /api/tags/of", a(s.handleTagsOf))
 	mux.Handle("PUT /api/tags/{id}", a(s.handleTagUpdate))
 	mux.Handle("DELETE /api/tags/{id}", a(s.handleTagDelete))
 	mux.Handle("GET /api/tags/{id}/items", a(s.handleTagItems))

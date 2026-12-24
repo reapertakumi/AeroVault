@@ -322,3 +322,24 @@ func (s *Service) WriteStream(userID int64, root, rel string, r io.Reader) (int6
 	s.InvalidateUsage(userID)
 	return n, nil
 }
+
+// Place moves a finished file on the same disk to rel. A file that is there
+// is kept as a version and replaced with overwrite, else it is ErrExists.
+func (s *Service) Place(userID int64, root, rel, tmp string, overwrite bool) error {
+	abs, err := Resolve(root, rel)
+	if err != nil || abs == filepath.Clean(root) {
+		return ErrBadPath
+	}
+	if fi, err := os.Stat(abs); err == nil && (fi.IsDir() || !overwrite) {
+		return ErrExists
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
+		return err
+	}
+	s.keepVersion(userID, root, rel)
+	if err := os.Rename(tmp, abs); err != nil {
+		return err
+	}
+	s.InvalidateUsage(userID)
+	return nil
+}

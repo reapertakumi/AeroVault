@@ -8,6 +8,11 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ### Pi server and web app
 - **New look**: a midnight theme with a picture at the top of every page (yours, or the mountain that comes with it), folders as slim cards that say how many items they hold, and one set of line icons. Hide the picture in Settings → Appearance
+- **iPhone videos play in every browser**: when a browser can't show HEVC (H.265), AeroVault makes a copy that it can, once, and keeps your original as it is. Previews of videos are made by the Pi now
+- **Photo editor**: filters, light and colour sliders (brightness, contrast, shadows, sharpness and more), curves for all colours or red, green and blue on their own, and text. Works on several photos at once
+- **Video editor**: trim a video and add captions. Both editors save as a copy or over the original, with the old one under *Versions*
+- **Select in Photos**: tick photos and videos (or a whole month) in All, Photos and Videos to download, edit, move, copy, tag, add to an album or delete them together. New *Copy to…* for files and folders
+- Docker: `mem_limit` is `1g` now, because converting a video needs more memory. Change it in your own `docker-compose.yml` too
 - **Shorter menu**: Home, Files, Photos and Shared first, then your tags, then Activity, Trash, Storage and Server. *Server* holds health, WebDAV (*Connect apps*), users, backups, outside access, and name and look, each on its own tab. Settings is a page with tabs now
 - **One Add button** for new folders, notes, uploads and file requests. **Home** shows the space you use and, for admins, how the Pi is doing. New *Restore all* in the trash and *New share* on Shared
 - **On phones**: a bar at the bottom with Home, Files, Add, Photos and More; menus open from the bottom, and *Take a photo* uploads a picture straight from the camera

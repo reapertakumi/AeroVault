@@ -85,6 +85,12 @@ type Service struct {
 	cpu  chan struct{} // renders at once: one per CPU core
 	busy atomic.Int32  // renders someone is waiting for (the background worker yields)
 	warm *warmer
+
+	// Poster takes a still picture (JPEG) from a video, if the server can.
+	// Set it before the first request.
+	Poster   func(abs string) ([]byte, error)
+	posters  atomic.Int32 // being waited for
+	noPoster sync.Map     // cache paths of videos it could not read
 }
 
 // New stores thumbnails under dir. memBudget is the most bytes of decoded
@@ -122,11 +128,7 @@ func (s *Service) Get(userID int64, rel, abs string, fi os.FileInfo, box int) (s
 // get is Get; waiting is false for the background worker.
 func (s *Service) get(userID int64, rel, abs string, fi os.FileInfo, box int, waiting bool) (string, error) {
 	if Kind(fi.Name()) == "video" {
-		p := s.cachePath(userID, rel, fi, 0)
-		if _, err := os.Stat(p); err != nil {
-			return "", ErrNoPoster
-		}
-		return p, nil
+		return s.videoPoster(s.cachePath(userID, rel, fi, 0), abs, waiting)
 	}
 	if !decodable(fi.Name()) {
 		return "", ErrUnsupported
@@ -171,6 +173,36 @@ func (s *Service) get(userID int64, rel, abs string, fi os.FileInfo, box int, wa
 		log.Printf("thumbnail: %dpx of %s took %s", box, fi.Name(), d.Round(10*time.Millisecond))
 	}
 	return out, writeAtomic(out, data)
+}
+
+// videoPoster returns the picture kept for a video, or takes one from it. A
+// page full of videos would wait long for that: past a few at a time the
+// browser is told there is none, and makes it from the video itself.
+func (s *Service) videoPoster(p, abs string, waiting bool) (string, error) {
+	if _, err := os.Stat(p); err == nil {
+		return p, nil
+	}
+	if s.Poster == nil {
+		return "", ErrNoPoster
+	}
+	if _, bad := s.noPoster.Load(p); bad {
+		return "", ErrNoPoster
+	}
+	if waiting {
+		defer s.posters.Add(-1)
+		if s.posters.Add(1) > 3 {
+			return "", ErrNoPoster
+		}
+	}
+	b, err := s.Poster(abs)
+	if _, serr := os.Stat(p); serr == nil {
+		return p, nil // the browser was quicker
+	}
+	if err != nil {
+		s.noPoster.Store(p, true)
+		return "", ErrNoPoster
+	}
+	return p, writeAtomic(p, b)
 }
 
 // Size reads how big a picture is, the way it is shown (turned by its EXIF

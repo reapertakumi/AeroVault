@@ -35,13 +35,27 @@ type warmer struct {
 // Warm queues a just-written file for a thumbnail. It never blocks; when
 // the queue is full the thumbnail is made when it is first shown instead.
 func (s *Service) Warm(userID int64, rel, abs string) {
-	if !decodable(abs) {
+	if !s.canWarm(abs) {
 		return
 	}
 	select {
 	case s.warm.fresh <- warmJob{userID, rel, abs}:
 	default:
 	}
+}
+
+// canWarm: a picture Go can read, or a video when there is something to take
+// a still from it.
+func (s *Service) canWarm(name string) bool {
+	return decodable(name) || (s.Poster != nil && Kind(name) == "video")
+}
+
+// box is the size a file's grid picture is kept under.
+func box(name string) int {
+	if Kind(name) == "video" {
+		return 0
+	}
+	return Thumb
 }
 
 // RunWarmer makes queued thumbnails until ctx ends. scan lists the users'
@@ -87,7 +101,7 @@ func (s *Service) RunWarmer(ctx context.Context, roots func() map[int64]string, 
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if _, err := os.Stat(s.cachePath(j.userID, j.rel, fi, Thumb)); err == nil {
+		if _, err := os.Stat(s.cachePath(j.userID, j.rel, fi, box(j.rel))); err == nil {
 			continue
 		}
 		if _, err := s.get(j.userID, j.rel, j.abs, fi, Thumb, false); err == nil {
@@ -111,7 +125,7 @@ func (s *Service) scan(ctx context.Context, roots map[int64]string) int {
 				}
 				return nil
 			}
-			if d.IsDir() || !decodable(d.Name()) {
+			if d.IsDir() || !s.canWarm(d.Name()) {
 				return nil
 			}
 			fi, err := d.Info()
@@ -120,7 +134,11 @@ func (s *Service) scan(ctx context.Context, roots map[int64]string) int {
 			}
 			rel, _ := filepath.Rel(root, p)
 			rel = "/" + filepath.ToSlash(rel)
-			if _, err := os.Stat(s.cachePath(userID, rel, fi, Thumb)); err == nil {
+			p2 := s.cachePath(userID, rel, fi, box(rel))
+			if _, err := os.Stat(p2); err == nil {
+				return nil
+			}
+			if _, bad := s.noPoster.Load(p2); bad {
 				return nil
 			}
 			n++
