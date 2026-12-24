@@ -37,7 +37,13 @@ function ui() {
 const same = (n, w) => (w instanceof RegExp ? w.test(n.text) : n.id === w || n.text.toLowerCase() === w.toLowerCase());
 async function find(want, ms = 9000) {
   for (const end = Date.now() + ms; ;) {
-    const all = ui().filter((x) => same(x, want) && x.h > 4), n = all.find((x) => x.id === want || x.cls === 'Button') || all[0];
+    const now = ui(), hung = now.find((x) => /isn.t responding/.test(x.text)), wait = now.find((x) => x.text === 'Wait');
+    if (hung && wait && !hung.text.startsWith('AeroVault')) { // another app of the emulator
+      sh(`input tap ${wait.x} ${wait.y}`);
+      await nap(3000);
+      continue;
+    }
+    const all = now.filter((x) => same(x, want) && x.h > 4), n = all.find((x) => x.id === want || x.cls === 'Button') || all[0];
     if (n) return n;
     if (Date.now() > end) return null;
     await nap(300);
