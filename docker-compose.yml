@@ -19,8 +19,9 @@ services:
       AV_HTTPS_REDIRECT: "false"  # "true" sends every http:// visit to https://
       AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
       AV_TRUST_PROXY: "true"      # believe X-Forwarded-* from proxies on this machine/LAN (Tailscale, Cloudflare Tunnel, Caddy)
+      AV_VIDEO_CPU: "80"          # most CPU for converting videos, in % of one core: "150" is faster, "0" is no limit
       GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit
-    mem_limit: 1g                 # AeroVault needs about 200 MB; the rest is for converting videos
+    mem_limit: 1g                 # the most it may use; 256m is enough without captions on 4K videos, 512m with them
     cpus: 2.0
     logging:
       driver: json-file
