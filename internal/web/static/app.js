@@ -240,16 +240,23 @@
     menuAnchor = a || null;
     for (const id of ['tab-more', 'tab-add']) $(id).classList.toggle('on', a === $(id));
   };
-  function openMenu(x, y, items, anchor) {
-    const m = $('menu');
+  // dlg: a dialog the menu belongs to; under: the box it hangs from
+  function openMenu(x, y, items, anchor, dlg, under) {
+    const m = $('menu'), host = dlg || document.body;
+    if (m.parentElement !== host) { m.classList.add('hidden'); host.append($('shade'), m); } // only what is in an open dialog can be clicked
+    m.classList.toggle('pick', !!under);
+    m.style.minWidth = under ? Math.max(170, under.width) + 'px' : '';
     setAnchor(anchor);
     m.replaceChildren(...items.filter(Boolean).map((it) => it === '-' ? el('hr') :
-      el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
+      el('button', { class: it.danger ? 'danger' : '', onclick: () => { closeMenu(); it.run(); } }, it.icon ? icon(it.icon) : el('i', { class: 'ic' }), it.label)));
+    for (const b of m.querySelectorAll('button')) b.type = 'button';
+    m.scrollTop = 0;
     reveal(m, true);
     reveal($('shade'), true);
     m.style.touchAction = sheet.matches && m.scrollHeight <= m.clientHeight ? 'none' : ''; // a swipe on it must not move the page
     if (sheet.matches) return;
     const w = m.offsetWidth, h = m.offsetHeight; // not the rect: the menu is still growing
+    if (under && y + h > innerHeight - 8 && under.top - h - 6 > 8) y = under.top - h - 6; // more room above
     m.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
   }
@@ -260,6 +267,47 @@
     const r = btn.getBoundingClientRect();
     openMenu(r.left, r.bottom + 6, items, btn);
   }
+  // Every <select> opens this same menu instead of the browser's own list.
+  // The <select> stays underneath: it holds the value and tells of changes.
+  function choose(sel, byKey) {
+    const anchor = sel.closest('.chip, #sort-seg') || sel, m = $('menu');
+    if (menuOpen() && menuAnchor === anchor) return closeMenu();
+    const items = [...sel.options].map((o) => ({ icon: o.selected ? 'check' : '', label: o.textContent, run: () => {
+      sel.focus({ preventScroll: true });
+      if (sel.value === o.value) return;
+      sel.value = o.value;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    } }));
+    const r = anchor.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 6, items, anchor, sel.closest('dialog'), r);
+    const on = m.children[sel.selectedIndex];
+    if (on) { on.classList.add('on'); on.scrollIntoView({ block: 'nearest' }); if (byKey) on.focus(); }
+  }
+  const selectAt = (t) => {
+    if (!t.closest || t.closest('#menu')) return null;
+    const box = t.closest('select, .chip, #sort-seg'), s = box && (box.tagName === 'SELECT' ? box : box.querySelector('select'));
+    return s && !s.disabled ? s : null;
+  };
+  let selTap = null;
+  document.addEventListener('mousedown', (e) => { const s = !e.button && selectAt(e.target); if (s) { e.preventDefault(); choose(s); } });
+  document.addEventListener('touchstart', (e) => { const t = e.touches[0]; selTap = e.touches.length === 1 && selectAt(e.target) ? [t.clientX, t.clientY] : null; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0];
+    if (!selTap || Math.hypot(t.clientX - selTap[0], t.clientY - selTap[1]) > 10) return;
+    selTap = null;
+    if (e.cancelable) e.preventDefault(); // no mouse events after it, and no list from the phone
+    choose(selectAt(e.target));
+  }, { passive: false });
+  document.addEventListener('click', (e) => { if (e.target.tagName !== 'SELECT' && selectAt(e.target)) e.preventDefault(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'SELECT' && [' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); choose(e.target, true); return; }
+    if (!$('menu').contains(e.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = [...$('menu').querySelectorAll('button')], i = b.indexOf(e.target);
+    b[{ ArrowDown: (i + 1) % b.length, ArrowUp: (i + b.length - 1) % b.length, Home: 0, End: b.length - 1 }[e.key]].focus();
+  }, true);
+
   // A sheet stays until you tap outside it: swiping, scrolling or the address
   // bar sliding away leave it open.
   let shadeAt = null; // browsers swallow the click of a tap right after a swipe, so watch the finger
@@ -272,7 +320,7 @@
     if (sheet.matches || $('menu').contains(e.target) || (menuAnchor && menuAnchor.contains(e.target))) return;
     closeMenu();
   }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) closeMenu(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) { const a = menuAnchor; closeMenu(); e.preventDefault(); e.stopPropagation(); const s = a && (a.matches('select') ? a : a.querySelector('select')); if (s) s.focus(); } }, true);
   $('menu').addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('blur', () => { if (!sheet.matches) closeMenu(); });
   addEventListener('scroll', (e) => { if (!sheet.matches && e.target !== $('menu')) closeMenu(); }, true);
@@ -327,33 +375,64 @@
       const next = p.replace(/\/+$/, '') || '/';
       if (next !== cwd || view !== 'files') selected.clear();
       if (next !== cwd || view !== 'files') viewFor(next);
+      const moved = next !== cwd;
       cwd = next;
-      show('files');
-      loadFiles();
-    } else if (h === '#/home') { show('home'); loadHome(); }
-    else if (h === '#/photos') { show('photos'); photoTab('timeline'); loadPhotos(); }
-    else if (h === '#/photos/albums') { show('photos'); photoTab('albums'); loadAlbums(); }
-    else if (h.startsWith('#/photos/albums/')) { show('photos'); photoTab('album'); loadAlbum(+h.slice(16)); }
-    else if (h === '#/photos/map') { show('photos'); photoTab('map'); loadMap(); }
+      go('files', loadFiles, { moved });
+    } else if (h === '#/home') go('home', loadHome);
+    else if (h === '#/photos') photoTab('timeline', loadPhotos);
+    else if (h === '#/photos/albums') photoTab('albums', loadAlbums);
+    else if (h.startsWith('#/photos/albums/')) photoTab('album', () => loadAlbum(+h.slice(16)));
+    else if (h === '#/photos/map') photoTab('map', loadMap);
     else if (h === '#/connect') location.replace('#/server/connect'); // old addresses
     else if (h === '#/admin') location.replace('#/server');
-    else if (/^#\/server(\/|$)/.test(h)) { show('admin'); loadServer(h.slice(9)); }
-    else if (/^#\/settings(\/|$)/.test(h)) { show('settings'); loadSettings(h.slice(11)); }
-    else if (h === '#/trash') { show('trash'); loadTrash(); }
-    else if (h === '#/storage') { show('storage'); loadStorage(); }
-    else if (h === '#/activity') { show('activity'); loadActivity(true); }
-    else if (h === '#/shared') { show('shared'); loadShared(); }
-    else if (h.startsWith('#/tags/')) { show('tags'); loadTagView(+h.slice(7)); }
+    else if (/^#\/server(\/|$)/.test(h)) go('admin', () => loadServer(h.slice(9)));
+    else if (/^#\/settings(\/|$)/.test(h)) go('settings', () => loadSettings(h.slice(11)));
+    else if (h === '#/trash') go('trash', loadTrash);
+    else if (h === '#/storage') go('storage', loadStorage);
+    else if (h === '#/activity') go('activity', () => loadActivity(true));
+    else if (h === '#/shared') go('shared', loadShared);
+    else if (h.startsWith('#/tags/')) go('tags', () => loadTagView(+h.slice(7)), { moved: tagViewID !== +h.slice(7) });
     else location.hash = '#/home';
   }
-  function show(v) {
-    if (view !== v) scrollTo(0, 0);
-    view = v;
+  // ---- changing page: what is there fades out, the next page loads out of
+  // sight, and it comes in complete. A slow answer is not waited for longer
+  // than a moment. Only the last of several quick clicks is shown.
+  const FADE = 90, PATIENCE = 260;
+  let shownView = '', turnSeq = 0;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  // out: what leaves; swap: puts the next in its place; same: it is the same
+  // box with other contents, so it may only load once it is out of sight.
+  async function turn({ out, swap, load, same }) {
+    const seq = ++turnSeq;
+    if (calm.matches) { const job = load(); swap(); return job; }
+    if (out) out.classList.add('leaving');
+    if (same) { await nap(FADE); if (seq !== turnSeq) return; }
+    const job = Promise.resolve(load()).catch(() => {});
+    await Promise.all([!same && out ? nap(FADE) : 0, Promise.race([job, nap(PATIENCE)])]);
+    if (seq !== turnSeq) return;
+    if (out) out.classList.remove('leaving');
+    swap();
+  }
+  function display(v) {
+    shownView = v;
+    scrollTo(0, 0);
     document.body.dataset.view = v;
-    for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== v);
+    for (const s of VIEWS) {
+      $('view-' + s).classList.toggle('hidden', s !== v);
+      $('view-' + s).classList.remove('leaving');
+    }
+  }
+  // go opens a page. moved: another place on the same page (a folder, a tag);
+  // onScreen: for what has to be measured, runs once the page is showing.
+  function go(v, load, { moved, onScreen } = {}) {
+    const here = view === v;
+    view = v;
     markNav(v);
-    if (v !== 'search') $('search').value = '';
+    $('search').value = '';
     updateSelbar();
+    if (!here) turn({ out: shownView && $('view-' + shownView), load, swap: () => { display(v); if (onScreen) onScreen(); } });
+    else if (moved && shownView === v) turn({ out: $('view-' + v), load, same: true, swap: () => scrollTo(0, 0) });
+    else { load(); if (onScreen) onScreen(); }
   }
   function markNav(v) {
     document.querySelectorAll('#sidebar a[data-view], #tabbar a[data-view]').forEach((a) => a.classList.toggle('active', a.dataset.view === v));
@@ -404,16 +483,21 @@
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
-  // Pages with tabs (Server, Settings): shows one panel, returns its name.
-  function pickTab(page, want, allowed) {
-    const t = allowed.includes(want) ? want : allowed[0];
+  // Pages with tabs (Server, Settings): marks the tab, then loads its panel and
+  // brings it in the way pages change.
+  const pickTab = (want, allowed) => (allowed.includes(want) ? want : allowed[0]);
+  function openTab(page, t, allowed, load) {
+    const panels = [];
     $(page + '-tabs').querySelectorAll('a').forEach((a) => {
       a.classList.toggle('hidden', !allowed.includes(a.dataset.t));
       a.classList.toggle('on', a.dataset.t === t);
-      $(`${page}-${a.dataset.t}`).classList.toggle('hidden', a.dataset.t !== t);
+      panels.push($(`${page}-${a.dataset.t}`));
       if (a.dataset.t === t) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
-    return t;
+    const next = $(`${page}-${t}`), old = panels.find((x) => !x.classList.contains('hidden'));
+    const swap = () => { for (const x of panels) { x.classList.toggle('hidden', x !== next); x.classList.remove('leaving'); } };
+    if (!old || old === next || !old.offsetWidth) { swap(); return load(); }
+    return turn({ out: old, load, swap });
   }
   let serverTab = '';
   const SERVER_LEAD = {
@@ -422,15 +506,16 @@
   };
   function loadServer(want) {
     const admin = me && me.isAdmin;
-    serverTab = pickTab('server', want, admin ? Object.keys(SERVER_LEAD) : ['connect']);
+    const allowed = admin ? Object.keys(SERVER_LEAD) : ['connect'];
+    serverTab = pickTab(want, allowed);
     $('server-tabs').classList.toggle('hidden', !admin);
     $('server-lead').textContent = SERVER_LEAD[serverTab];
     document.title = 'Server · ' + window.avTheme.name();
-    if (serverTab === 'overview') { loadHealth(); loadUpdate(false).then(renderUpdateCard); }
-    if (serverTab === 'connect') renderConnect();
-    if (serverTab === 'users') loadUsers();
-    if (serverTab === 'backups') { loadBackups(); loadOffsite(); }
-    if (serverTab === 'look') loadBrandCard();
+    return openTab('server', serverTab, allowed, () => ({
+      overview: () => Promise.all([loadHealth(), loadUpdate(false).then(renderUpdateCard)]),
+      connect: renderConnect, users: loadUsers, look: loadBrandCard,
+      backups: () => Promise.all([loadBackups(), loadOffsite()]),
+    }[serverTab] || (() => {}))());
   }
 
   // ---------- files ----------
@@ -498,10 +583,10 @@
 
   // Big folders are drawn a page at a time as you scroll, so a folder with
   // thousands of files opens at once and scrolls smoothly.
-  const PAGE = 240;
-  let drawn = 0, moreObs = null, drawInto = null, drawnPlace = '';
+  const PAGE = 240, FIRST = 80; // the first page is short, so it is there at once
+  let drawn = 0, moreObs = null, drawInto = null, drawnPlace = [];
   function drawItems(box) {
-    drawn = Math.min(shown.length, PAGE);
+    drawn = Math.min(shown.length, FIRST);
     if (mode === 'grid') { // folders first as cards, then the files
       const folders = el('div', { class: 'folders' }), files = el('div', { class: 'grid' });
       const nd = shown.filter((f) => f.isDir).length;
@@ -512,10 +597,10 @@
       drawInto = (list) => box.append(...list.map(row));
     }
     drawInto(shown.slice(0, drawn));
-    // another folder or layout: the first items come in one after the other
-    const place = cwd + mode;
-    if (place !== drawnPlace) {
-      drawnPlace = place;
+    // grid or list: the first items come in one after the other
+    const place = [cwd, mode], relaid = drawnPlace[0] === cwd && drawnPlace[1] !== mode;
+    drawnPlace = place;
+    if (relaid) {
       box.classList.add('enter');
       clearTimeout(box._enter);
       box._enter = setTimeout(() => box.classList.remove('enter'), 600);
@@ -1115,8 +1200,8 @@
       if (view === 'files') searchFrom = cwd;
       else searchFrom = '/';
       view = 'search';
-      for (const s of VIEWS) $('view-' + s).classList.toggle('hidden', s !== 'search');
-      document.body.dataset.view = 'search';
+      turnSeq++; // a page on its way in stays away
+      display('search');
       markNav('search');
       updateSelbar();
     }
@@ -1300,13 +1385,22 @@
     if (key === mediaKey) return; // already on the page
     mediaKey = key;
     media = d.items;
+    const keep = new Set(media.map(photoKey));
+    for (const k of phOf.keys()) if (!keep.has(k)) phOf.delete(k);
     renderPhotos();
   }
+  // Every photo keeps its element, so another filter or a new upload only moves
+  // them: no picture is loaded twice.
+  const phOf = new Map();
+  let dayCount = new Map();
   function renderPhotos() {
     photoList = media.filter((m) => photoFilter === 'all' || m.kind === (photoFilter === 'img' ? 'image' : 'video'));
     const nImg = media.filter((m) => m.kind === 'image').length;
     $('photos-count').textContent = `${nImg} photo${nImg === 1 ? '' : 's'} · ${media.length - nImg} video${media.length - nImg === 1 ? '' : 's'}`;
     $('photos-empty').classList.toggle('hidden', photoList.length > 0);
+    $('photos-empty').querySelector('h3').textContent = { all: 'No photos or videos yet', img: 'No photos yet', vid: 'No videos yet' }[photoFilter];
+    dayCount = new Map();
+    for (const m of photoList) { m.day = photoDay(m); dayCount.set(m.day, (dayCount.get(m.day) || 0) + 1); }
     $('timeline').replaceChildren();
     photoShown = 0;
     if (photoObserver) photoObserver.disconnect();
@@ -1318,32 +1412,39 @@
     const d = new Date(m.mtime * 1000);
     return d.toDateString() === new Date().toDateString() ? 'Today' : monthFmt.format(d);
   };
+  const photoKey = (m) => m.path + '|' + m.mtime + '|' + m.size;
+  function photoBox(m) {
+    const key = photoKey(m);
+    let ph = phOf.get(key);
+    if (ph) { ph._m = m; return ph; }
+    ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
+    ph._m = m;
+    addPreview(ph, m, m.path);
+    ph.onclick = () => openViewer(photoList, photoList.indexOf(ph._m));
+    ph.oncontextmenu = (e) => {
+      e.preventDefault();
+      openMenu(e.clientX, e.clientY, [
+        { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
+        { icon: 'download', label: 'Download', run: () => download(m, m.path) },
+        { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum([m.path]) },
+        '-',
+        { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
+      ]);
+    };
+    phOf.set(key, ph);
+    return ph;
+  }
   function morePhotos() {
     const tl = $('timeline');
     const end = Math.min(photoList.length, photoShown + 240);
     let lastMonth = tl.lastElementChild;
     for (let i = photoShown; i < end; i++) {
       const m = photoList[i];
-      const key = photoDay(m);
-      if (!lastMonth || lastMonth.dataset.key !== key) {
-        const count = photoList.filter((x) => photoDay(x) === key).length;
-        lastMonth = el('section', { class: 'month', 'data-key': key }, el('h2', {}, key, el('span', {}, String(count))), el('div', { class: 'mgrid' }));
+      if (!lastMonth || lastMonth.dataset.key !== m.day) {
+        lastMonth = el('section', { class: 'month', 'data-key': m.day }, el('h2', {}, m.day, el('span', {}, String(dayCount.get(m.day)))), el('div', { class: 'mgrid' }));
         tl.append(lastMonth);
       }
-      const ph = el('div', { class: 'ph', title: m.name }, iconFor(m.name, false));
-      addPreview(ph, m, m.path);
-      ph.onclick = () => openViewer(photoList, i);
-      ph.oncontextmenu = (e) => {
-        e.preventDefault();
-        openMenu(e.clientX, e.clientY, [
-          { icon: 'folder-input', label: 'Show in folder', run: () => { location.hash = filesHash(parent(m.path)); } },
-          { icon: 'download', label: 'Download', run: () => download(m, m.path) },
-          { icon: 'book-image', label: 'Add to album…', run: () => addToAlbum([m.path]) },
-          '-',
-          { icon: 'trash-2', label: 'Delete', danger: true, run: () => deletePaths([m.path]) },
-        ]);
-      };
-      lastMonth.lastElementChild.append(ph);
+      lastMonth.lastElementChild.append(photoBox(m));
     }
     photoShown = end;
   }
@@ -1351,20 +1452,36 @@
     $(id).onclick = () => {
       photoFilter = f;
       document.querySelectorAll('#ph-filter button').forEach((b) => b.classList.toggle('on', b.id === id));
-      renderPhotos();
+      turn({ out: $('ph-timeline'), load: renderPhotos, same: true, swap: () => {} });
     };
   }
 
   // ---------- albums ----------
   let albumNow = null;
-  function photoTab(t) {
-    for (const id of ['timeline', 'albums', 'album', 'map']) $('ph-' + id).classList.toggle('hidden', id !== t);
+  let photoPanel = ''; // the one showing
+  function photoTab(t, load) {
     $('ph-tabs').querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.t === t || (t === 'album' && a.dataset.t === 'albums')));
     $('ph-filter').classList.toggle('hidden', t !== 'timeline');
     $('alb-new').classList.toggle('hidden', t !== 'albums');
     $('alb-menu').classList.toggle('hidden', t !== 'album');
     if (t !== 'album') $('photos-title').textContent = 'Photos';
     if (t !== 'map' && mapState) mapState.stop();
+    const old = photoPanel;
+    const swap = () => {
+      photoPanel = t;
+      for (const id of ['timeline', 'albums', 'album', 'map']) {
+        $('ph-' + id).classList.toggle('hidden', id !== t);
+        $('ph-' + id).classList.remove('leaving');
+      }
+    };
+    // the map measures its box, so it starts once that is on the screen
+    const early = t === 'map' ? () => {} : load, late = t === 'map' ? load : () => {};
+    if (view === 'photos' && shownView === 'photos' && old && old !== t) {
+      turn({ out: $('ph-' + old), load: early, swap: () => { swap(); late(); } });
+      return;
+    }
+    swap();
+    go('photos', early, { onScreen: late });
   }
   async function loadAlbums() {
     document.title = 'Albums · ' + window.avTheme.name();
@@ -1647,8 +1764,10 @@
     const thumb = calm.matches ? null : thumbOf(items[index].path);
     const from = thumb && thumb.getBoundingClientRect();
     // without its scrollbar the page would jump to the right
-    document.body.style.paddingRight = innerWidth - document.documentElement.clientWidth + 'px';
+    const wide = document.body.offsetWidth;
+    document.documentElement.classList.add('viewing');
     document.body.style.overflow = 'hidden';
+    document.body.style.paddingRight = document.body.offsetWidth - wide + 'px';
     reveal(v, true);
     v.focus({ preventScroll: true });
     renderViewer(thumb);
@@ -1667,6 +1786,7 @@
     land();
     const node = vMedia, f = vItems[vIndex];
     const from = node && node.isConnected && node.getBoundingClientRect();
+    document.documentElement.classList.remove('viewing');
     document.body.style.overflow = '';
     document.body.style.paddingRight = '';
     const thumb = f && from && from.width && node.classList.contains('sized') && !calm.matches ? thumbOf(f.path) : null;
@@ -2179,17 +2299,22 @@
     look: 'How AeroVault looks for you', files: 'What happens to old, deleted and new files',
     security: 'Sign-in, passwords and devices', alerts: 'Messages to your phone',
   };
-  async function loadSettings(want) {
-    settingsTab = pickTab('settings', want, Object.keys(SETTINGS_LEAD));
+  function loadSettings(want) {
+    const allowed = Object.keys(SETTINGS_LEAD);
+    settingsTab = pickTab(want, allowed);
     $('settings-lead').textContent = SETTINGS_LEAD[settingsTab];
     document.title = 'Settings · ' + window.avTheme.name();
     renderAbout();
-    if (settingsTab === 'look') { renderSettings(); drawAdapt(); }
-    if (settingsTab === 'security') { renderSecurity(); loadSecurity(); }
-    if (settingsTab === 'security' || settingsTab === 'alerts') loadAlerts();
-    if (settingsTab !== 'files') return;
-    loadSort();
-    try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
+    return openTab('settings', settingsTab, allowed, () => ({
+      look: () => { renderSettings(); drawAdapt(); },
+      security: () => { renderSecurity(); return Promise.all([loadSecurity(), loadAlerts()]); },
+      alerts: loadAlerts,
+      files: async () => {
+        const sort = loadSort();
+        try { retention = await api('GET', '/api/me/retention'); renderRetention(); } catch (e) { toast(e.message, true); }
+        await sort;
+      },
+    }[settingsTab])());
   }
 
   function renderAbout() {
@@ -3809,7 +3934,7 @@
     const hour = new Date().getHours();
     $('home-hello').textContent = (hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + me.username : '');
     $('home-date').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-    homeAlerts();
+    const alerts = homeAlerts();
     const seq = ++homeSeq;
     let d;
     try { d = await api('GET', '/api/home'); } catch (e) { return toast(e.message, true); }
@@ -3872,7 +3997,7 @@
     $('home-recent-all').classList.toggle('hidden', d.recent.length <= 5);
     $('home-recent-all').onclick = () => { drawRecent(true); $('home-recent-all').classList.add('hidden'); };
     $('home-recent-empty').classList.toggle('hidden', d.recent.length > 0);
-    homeSide(seq);
+    await Promise.all([alerts, homeSide(seq)]);
   }
   // the cards beside it: space used, and for admins how the Pi is doing
   async function homeSide(seq) {

@@ -146,7 +146,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
    page (::before). Both are always there and only fade, so changing page
    costs no repaint. */
 .main::before, .main::after {
-  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 220px; pointer-events: none; transition: opacity .28s ease;
+  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 220px; pointer-events: none; transition: opacity .36s ease;
   background: linear-gradient(color-mix(in srgb, var(--bg) 34%, transparent), var(--bg) 98%), var(--wall) 50% 46% / cover no-repeat;
 }
 .main::after { height: 390px; opacity: 0; background: linear-gradient(transparent 55%, var(--bg)), var(--wall) 50% 36% / cover no-repeat; }
@@ -1223,10 +1223,10 @@ html:not(.no-wall) body > .center .login-card { box-shadow: 0 24px 70px rgba(0, 
 .glides a.active, .glides a.active:hover, .glides a.on, .glides button.on { background: none; }
 .seg a, .seg button, .tabs a { transition: color .15s; }
 .me { transition: background .15s; }
-#content > .view:not(.hidden) { animation: page-in .22s cubic-bezier(.2, .7, .3, 1); }
-.panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: panel-in .2s ease-out; }
-@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
-@keyframes panel-in { from { opacity: 0; transform: translateX(10px); } }
+#content > .view:not(.hidden) { animation: page-in .28s cubic-bezier(.22, .8, .3, 1); }
+.panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: panel-in .26s cubic-bezier(.22, .8, .3, 1); }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) {
   #content > .view:not(.hidden), .panel:not(.hidden), #view-photos > [id^=ph-]:not(.hidden) { animation: none; }
   .main::before, .main::after { transition: none; }
@@ -1312,4 +1312,32 @@ dialog[open]::backdrop { opacity: 1; }
   #menu, #uploads, #editor, #selbar, .toast, .login-card, #shade, #viewer::before, .v-top, .v-nav, .v-stage > *, .sp-viewer, .enter *, #tabbar .ic { animation-duration: .01ms !important; animation-delay: 0s !important; }
   .btn, .icon-btn, .chip, .folder, .tile .thumb, .ph, .album, .theme-opt, .swatch, .me, .nav a, #tabbar > *, dialog, dialog::backdrop { transition-duration: .01ms; }
   .spinner { animation-duration: .8s !important; }
+}
+
+/* ---------- no jumps between pages ---------- */
+/* the scrollbar's place is always kept, or short and long pages would sit 10px apart */
+html { scrollbar-gutter: stable; }
+html.viewing { scrollbar-gutter: auto; }
+#content .leaving { animation: fade-out .09s ease-out forwards !important; pointer-events: none; }
+#home-pi:not(.hidden) { animation: fade .3s ease-out; }
+@media (min-width: 761px) { #ph-filter, #alb-new, #alb-menu { order: 1; } #ph-tabs { order: 2; } } /* the tabs keep their place */
+
+/* ---------- dropdowns ---------- */
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238595ad' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center; background-size: 14px;
+}
+.chip select, .seg select {
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238595ad' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right center / 13px;
+  padding-right: 20px;
+}
+.seg select { background-position: right 6px center; padding-right: 26px; }
+#menu.pick { max-height: min(380px, calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain; }
+#menu.pick button.on { color: var(--accent); background: var(--accent-soft); }
+#menu.pick button .ic { width: 16px; height: 16px; }
+#menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 760px) {
+  #menu.pick { max-height: calc(100dvh - 130px); min-width: 0 !important; }
+  dialog #menu { bottom: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
