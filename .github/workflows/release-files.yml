@@ -60,6 +60,7 @@ jobs:
         if: env.TAG
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          set -o pipefail
           mkdir out
           # the name docker-compose.yml looks for after "docker load"
           name=latest; [ "$VER" != experimental ] || name=experimental
@@ -67,14 +68,17 @@ jobs:
           raw="$(docker buildx imagetools inspect --raw "$IMAGE:$VER")"
           # the Pi's image first, then the others this version has
           while read -r platform label; do
-            jq -e --arg p "$platform" 'any(.manifests[]?.platform; ([.os, .architecture, .variant // empty] | join("/")) as $q | $q == $p or $q == $p + "/v8")' <<<"$raw" >/dev/null \
-              || { echo "$VER has no $platform image"; continue; }
+            digest="$(jq -r --arg p "$platform" '[.manifests[]? | select(.platform | ([.os, .architecture, .variant // empty] | join("/")) as $q | $q == $p or $q == $p + "/v8") | .digest][0] // empty' <<<"$raw")"
+            [ -n "$digest" ] || { echo "$VER has no $platform image"; continue; }
             f="out/aerovault-$VER-docker-$label.tar.gz"
-            docker pull --quiet --platform "$platform" "$IMAGE:$VER"
+            # by its own digest: "docker save" fails on a list with images that
+            # are not here
+            docker pull --quiet "$IMAGE@$digest"
+            docker tag "$IMAGE@$digest" "$IMAGE:$VER"
             [ "$name" = "$VER" ] || docker tag "$IMAGE:$VER" "$IMAGE:$name"
             docker save $(printf '%s\n' "$IMAGE:$VER" "$IMAGE:$name" | sort -u) | gzip -9 > "$f"
             # the file must bring the right image back
-            docker rmi --force "$IMAGE:$VER" "$IMAGE:$name" >/dev/null
+            docker rmi --force "$IMAGE:$VER" "$IMAGE:$name" "$IMAGE@$digest" >/dev/null
             docker load --input "$f"
             arch="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$name")"
             [[ "$platform" = "$arch"* ]] || { echo "$f holds $arch"; exit 1; }
