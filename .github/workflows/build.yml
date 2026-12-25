@@ -1,6 +1,7 @@
 name: build
 
-# Every push is tested. Only these publish a linux/arm64 image (Raspberry Pi 5) to GHCR:
+# Every push is tested. Only these publish an image to GHCR, for the
+# Raspberry Pi 5 (arm64), PCs and most NAS (amd64) and older 32-bit ARM (arm/v7):
 #   main          -> :latest
 #   experimental  -> :experimental
 #   tag v1.2.3    -> :1.2.3
@@ -67,16 +68,68 @@ jobs:
             type=raw,value=experimental,enable=${{ github.ref == 'refs/heads/experimental' }}
             type=semver,pattern={{version}}
 
-      # The Dockerfile cross-compiles Go for arm64 on the amd64 runner, so no QEMU is needed.
-      - uses: docker/build-push-action@v7
+      # The Dockerfile cross-compiles, so building needs no QEMU; trying the
+      # images out does.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64,arm
+
+      - name: Raspberry Pi 5 (arm64), first
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
+          load: true
+          tags: try:arm64
+          build-args: &args |
+            VERSION=${{ github.ref_name }}-${{ github.sha }}
+            RELEASE=${{ env.RELEASE }}
+          cache-from: type=gha
+
+      - name: PC and NAS (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: try:amd64
+          build-args: *args
+          cache-from: type=gha
+
+      - name: Older 32-bit ARM (arm/v7)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm/v7
+          load: true
+          tags: try:armv7
+          build-args: *args
+          cache-from: type=gha
+
+      - name: Try each image
+        run: |
+          for a in arm64 amd64 armv7; do
+            echo "== $a: $(docker image inspect --format '{{.Architecture}}{{.Variant}}' try:$a)"
+            docker run --rm try:$a version
+            # the server starts and answers
+            docker run -d --name try --network host -e AV_ADDR=127.0.0.1:8089 -e AV_HTTPS_ADDR=off -e AV_UPDATE_CHECK=false try:$a >/dev/null
+            for _ in $(seq 30); do curl -fsS http://127.0.0.1:8089/healthz 2>/dev/null && ok=1 && break; sleep 1; done
+            [ "${ok:-}" = 1 ] || { docker logs try; exit 1; }
+            docker rm -f try >/dev/null; ok=
+            # and ffmpeg encodes a video
+            head -c $((128 * 128 * 3 / 2 * 25)) /dev/urandom | docker run --rm -i --entrypoint /ffmpeg try:$a \
+              -loglevel error -f rawvideo -pix_fmt yuv420p -s 128x128 -i pipe:0 -c:v libx264 -f null -
+            echo " ok"
+          done
+
+      # all at once from the builds above, the Pi's first in the list
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64,linux/amd64,linux/arm/v7
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VERSION=${{ github.ref_name }}-${{ github.sha }}
-            RELEASE=${{ env.RELEASE }}
+          build-args: *args
           cache-from: type=gha
           cache-to: type=gha,mode=max

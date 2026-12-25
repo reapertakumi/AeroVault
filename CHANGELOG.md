@@ -6,6 +6,12 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
+### Pi server and web app
+- **Also for PCs and NAS devices**: besides the Raspberry Pi (`arm64`), the image now comes for `amd64` (PCs, most NAS) and `arm/v7` (older 32-bit ARM). Docker picks the right one by itself
+- **Docker images as files**: each release has the images and `docker-compose.yml` attached, to install with `docker load` without a registry
+
 ## [1.1.0] - 2026-12-25
 
 ### Pi server and web app

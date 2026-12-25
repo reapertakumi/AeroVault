@@ -13,6 +13,8 @@ mkdir -p data backups && sudo chown -R 1000:1000 data backups
 docker compose pull && docker compose up -d
 ```
 
+On a **PC or NAS** it works the same, with the image for its processor (`amd64`, or `arm/v7` for 32-bit ARM). If your files belong to another user than 1000, change `user:` in the compose file and the `chown` above to that user (`id` shows the number). Without a connection to the registry, download the image as a file from the [release](https://github.com/reapertakumi/AeroVault/releases/latest) and run `docker load -i <file>`.
+
 Open `http://<pi-ip>:8080`. The first visit asks you to create the admin account.
 
 Update to the newest build:

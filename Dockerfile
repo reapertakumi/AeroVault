@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 # Cross-compiles on the build machine's native arch (no QEMU), outputs a tiny static image.
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
-ARG TARGETOS=linux
-ARG TARGETARCH=arm64
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
 ARG VERSION=dev
 ARG RELEASE=dev
 WORKDIR /src
@@ -10,13 +11,13 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.release=${RELEASE}" -o /out/aerovault ./cmd/aerovault \
  && mkdir -p /out/data /out/backups
 
 # A small ffmpeg (about 15 MB) that converts, trims and captions videos.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS ffmpeg
-ARG TARGETARCH=arm64
+ARG TARGETARCH
 COPY scripts/build-ffmpeg.sh /build-ffmpeg.sh
 RUN sh /build-ffmpeg.sh $TARGETARCH /out/ffmpeg
 
