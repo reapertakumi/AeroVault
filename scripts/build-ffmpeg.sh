@@ -20,7 +20,7 @@ cross=
 if [ "$arch" != "$here" ]; then
   case "$here/$arch" in
     amd64/arm64) tools=aarch64-linux-gnu flags="--arch=aarch64" ;;
-    amd64/armhf) tools=arm-linux-gnueabihf flags="--arch=arm --cpu=armv7-a" ;;
+    amd64/armhf) tools=arm-linux-gnueabihf flags="--arch=arm" ;; # the compiler already means armv7-a with an FPU
     *) echo "can't build $arch on $here" >&2; exit 1 ;;
   esac
   apt-get install -y -qq --no-install-recommends "gcc-$tools" "libc6-dev-$arch-cross" >/dev/null
