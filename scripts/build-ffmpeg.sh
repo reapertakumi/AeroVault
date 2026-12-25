@@ -3,11 +3,12 @@
 # play (iPhone HEVC) into ones it can, and makes trims and captions. Only the
 # parts that needs are in it, and it can't use the network.
 #
-#   build-ffmpeg.sh <amd64|arm64> <output file>      (on Ubuntu, as root)
+#   build-ffmpeg.sh <amd64|arm64|arm> <output file>      (on Ubuntu, as root)
 #
 # ffmpeg comes from its official GitHub mirror, x264 from Ubuntu.
 set -eu
 arch=$1 out=$2
+[ "$arch" != arm ] || arch=armhf # Debian's name for 32-bit ARM (v7)
 version=${FFMPEG_VERSION:-n8.1.4}
 here=$(dpkg --print-architecture)
 work=$(mktemp -d)
@@ -17,10 +18,14 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev make nasm pkg-config xz-utils >/dev/null
 cross=
 if [ "$arch" != "$here" ]; then
-  [ "$here/$arch" = amd64/arm64 ] || { echo "can't build $arch on $here" >&2; exit 1; }
-  apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross >/dev/null
-  cross="--enable-cross-compile --cross-prefix=aarch64-linux-gnu- --arch=aarch64 --target-os=linux"
-  # Ubuntu keeps its arm64 packages on another server
+  case "$here/$arch" in
+    amd64/arm64) tools=aarch64-linux-gnu flags="--arch=aarch64" ;;
+    amd64/armhf) tools=arm-linux-gnueabihf flags="--arch=arm --cpu=armv7-a" ;;
+    *) echo "can't build $arch on $here" >&2; exit 1 ;;
+  esac
+  apt-get install -y -qq --no-install-recommends "gcc-$tools" "libc6-dev-$arch-cross" >/dev/null
+  cross="--enable-cross-compile --cross-prefix=$tools- $flags --target-os=linux"
+  # Ubuntu keeps its ARM packages on another server
   codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
   for s in /etc/apt/sources.list.d/ubuntu.sources; do
     grep -q '^Architectures:' "$s" || sed -i "s/^Types: .*/&\nArchitectures: $here/" "$s"
@@ -67,6 +72,6 @@ chmod +x "$work/pkg-config"
   > "$work/configure.log" || { tail -30 "$work/configure.log" ffbuild/config.log; exit 1; }
 make -j"$(nproc)" ffmpeg > "$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }
 mkdir -p "$(dirname "$out")"
-if [ -n "$cross" ]; then aarch64-linux-gnu-strip -o "$out" ffmpeg; else strip -o "$out" ffmpeg; fi
+if [ -n "$cross" ]; then "$tools-strip" -o "$out" ffmpeg; else strip -o "$out" ffmpeg; fi
 ls -l "$out"
 rm -rf "$work"

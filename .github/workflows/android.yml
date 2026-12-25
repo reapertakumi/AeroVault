@@ -91,7 +91,7 @@ jobs:
             notes="The newest Android app for AeroVault, $APP_VERSION_NAME (built from ${GITHUB_SHA::7}). On your phone: download AeroVault.apk, open it and allow installing from your browser. Updates install over the old version. Numbered versions with their changes are under Releases."
           else
             tag=android-experimental; title="Android app (experimental)"
-            notes="The experimental Android app for AeroVault, $APP_VERSION_NAME (built from ${GITHUB_SHA::7}), to go with the :experimental image. On your phone: download AeroVault.apk and open it. It installs over the normal app and keeps its settings."
+            notes="The experimental Android app for AeroVault, $APP_VERSION_NAME (built from ${GITHUB_SHA::7}), to go with the :experimental image. On your phone: download AeroVault.apk and open it. It installs over the normal app and keeps its settings. The Docker images of the experimental version are here as files too, for \`docker load\`."
           fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes "$notes" --prerelease --latest=false
@@ -117,7 +117,7 @@ jobs:
           cat >> notes.md <<EOF
 
           ### Install or update
-          - **Pi**: \`docker compose pull && docker compose up -d\` (image \`ghcr.io/${GITHUB_REPOSITORY,,}:$ver\` or \`:latest\`)
+          - **Raspberry Pi, PC, NAS**: \`docker compose pull && docker compose up -d\` (image \`ghcr.io/${GITHUB_REPOSITORY,,}:$ver\` or \`:latest\`)
           - **Android**: download **AeroVault.apk** below on your phone and open it. It installs over the old app.
           EOF
           # what the app reads to offer the update

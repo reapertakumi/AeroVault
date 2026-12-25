@@ -46,7 +46,7 @@ It runs in your browser with made-up files. No account, no server, and nothing i
 
 ## Install
 
-You need a Raspberry Pi with a 64-bit system (made for the Pi 5) and [Docker](https://docs.docker.com/engine/install/).
+You need [Docker](https://docs.docker.com/engine/install/) on a Raspberry Pi (made for the Pi 5), a PC or a NAS. The right image is picked by itself: `arm64` for the Pi, `amd64` for PCs and most NAS devices, `arm/v7` for older 32-bit ARM.
 
 ```bash
 mkdir -p ~/aerovault && cd ~/aerovault

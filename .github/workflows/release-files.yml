@@ -1,8 +1,10 @@
 name: release-files
 
-# Adds the Docker image (as a file for "docker load") and docker-compose.yml to
-# a GitHub release, next to the Android app from android.yml.
-#   after the build of a v1.2.3 tag  -> that release
+# Adds the Docker images (as files for "docker load") and docker-compose.yml to
+# a GitHub release, next to the Android app from android.yml. It runs after the
+# images are built and published, never before:
+#   build of a v1.2.3 tag   -> the release v1.2.3
+#   build of experimental   -> the "android-experimental" pre-release
 #   by hand, or when this file changes on main -> the tag given, else the newest release
 #   when this file changes on another branch   -> only a try, nothing is uploaded
 on:
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release, like v1.2.3 (empty: the newest)"
+        description: "Release, like v1.2.3, or experimental (empty: the newest)"
         required: false
   push:
     branches: ["**"]
@@ -23,7 +25,10 @@ concurrency:
 
 jobs:
   files:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+       (startsWith(github.event.workflow_run.head_branch, 'v') || github.event.workflow_run.head_branch == 'experimental'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -34,36 +39,53 @@ jobs:
     steps:
       - name: Which release
         env:
-          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+          WANT: ${{ github.event.workflow_run.head_branch || inputs.tag }}
         run: |
-          [ -n "$TAG" ] || TAG="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "not a version tag, nothing to do"; exit 0
+          [ -n "$WANT" ] || WANT="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          if [ "$WANT" = experimental ]; then
+            tag=android-experimental ver=experimental ref=refs/heads/experimental
+          elif [[ "$WANT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            tag=$WANT ver=${WANT#v} ref=refs/tags/$WANT
+          else
+            echo "not a version, nothing to do"; exit 0
           fi
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "VER=${TAG#v}" >> "$GITHUB_ENV"
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          { echo "TAG=$tag"; echo "VER=$ver"; echo "REF=$ref"; echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}"; } >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v6
         if: env.TAG
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ env.REF }}
 
-      - name: Save the image
+      - name: Save the images
         if: env.TAG
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker pull --quiet --platform linux/arm64 "$IMAGE:$VER"
-          # both names, so docker-compose.yml finds it after "docker load"
-          docker tag "$IMAGE:$VER" "$IMAGE:latest"
           mkdir out
-          docker save "$IMAGE:$VER" "$IMAGE:latest" | gzip -9 > "out/aerovault-$VER-docker-arm64.tar.gz"
-          cp docker-compose.yml out/
-          # the file must bring the image back
-          docker rmi --force "$IMAGE:$VER" "$IMAGE:latest" >/dev/null
-          docker load --input "out/aerovault-$VER-docker-arm64.tar.gz"
-          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:latest")" = linux/arm64
+          # the name docker-compose.yml looks for after "docker load"
+          name=latest; [ "$VER" != experimental ] || name=experimental
+          sed "s|$IMAGE:latest|$IMAGE:$name|" docker-compose.yml > out/docker-compose.yml
+          raw="$(docker buildx imagetools inspect --raw "$IMAGE:$VER")"
+          # the Pi's image first, then the others this version has
+          while read -r platform label; do
+            jq -e --arg p "$platform" 'any(.manifests[]?.platform; ([.os, .architecture, .variant // empty] | join("/")) as $q | $q == $p or $q == $p + "/v8")' <<<"$raw" >/dev/null \
+              || { echo "$VER has no $platform image"; continue; }
+            f="out/aerovault-$VER-docker-$label.tar.gz"
+            docker pull --quiet --platform "$platform" "$IMAGE:$VER"
+            [ "$name" = "$VER" ] || docker tag "$IMAGE:$VER" "$IMAGE:$name"
+            docker save $(printf '%s\n' "$IMAGE:$VER" "$IMAGE:$name" | sort -u) | gzip -9 > "$f"
+            # the file must bring the right image back
+            docker rmi --force "$IMAGE:$VER" "$IMAGE:$name" >/dev/null
+            docker load --input "$f"
+            arch="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$name")"
+            [[ "$platform" = "$arch"* ]] || { echo "$f holds $arch"; exit 1; }
+            docker rmi --force "$IMAGE:$VER" "$IMAGE:$name" >/dev/null
+          done <<'LIST'
+          linux/arm64 1-raspberry-pi-arm64
+          linux/amd64 2-pc-nas-amd64
+          linux/arm/v7 3-older-arm-armv7
+          LIST
           ls -lh out
+          ls out/*.tar.gz >/dev/null
 
       - name: Add to the release
         if: env.TAG && (github.event_name != 'push' || github.ref == 'refs/heads/main')
@@ -74,10 +96,11 @@ jobs:
             sleep 15
           done
           gh release upload "$TAG" out/* --clobber
+          [ "$VER" != experimental ] || exit 0 # android.yml writes those notes
           gh release view "$TAG" --json body --jq .body > notes.md
           if ! grep -q "docker load" notes.md; then
             cat >> notes.md <<NOTES
-          - **Pi without a registry**: download \`aerovault-$VER-docker-arm64.tar.gz\` and \`docker-compose.yml\` below into the same folder, then \`docker load -i aerovault-$VER-docker-arm64.tar.gz && docker compose up -d\`
+          - **Without a registry**: download the \`aerovault-$VER-docker-…tar.gz\` for your device (Raspberry Pi: arm64; PC and most NAS: amd64; 32-bit ARM: armv7) and \`docker-compose.yml\` below into the same folder, then \`docker load -i <file>\` and \`docker compose up -d\`
           NOTES
             gh release edit "$TAG" --notes-file notes.md
           fi
