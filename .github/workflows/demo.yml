@@ -23,7 +23,7 @@ jobs:
       name: github-pages
       url: https://reapertakumi.github.io/AeroVault/
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: node demo/build.mjs site && node --check site/sw.js && node --check site/assets/app.js
       - name: Is GitHub Pages on?
         id: pages
@@ -32,9 +32,9 @@ jobs:
         run: |
           if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then echo "on=yes" >> "$GITHUB_OUTPUT"
           else echo "::warning::GitHub Pages is off, so the demo was not published. Turn it on under Settings, Pages, Source: GitHub Actions, then run this again."; fi
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: steps.pages.outputs.on == 'yes'
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         if: steps.pages.outputs.on == 'yes'
