@@ -6,6 +6,8 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
 ### Pi server and web app
 - **SFTP**, so Samsung's My Files can add AeroVault under *Network storage*. Same accounts, trash, versions and ransomware guard as WebDAV. Off until you turn it on: see [the guide](docs/guide.md#sftp-samsung-my-files)
 - Docker: HTTPS and SFTP are in `docker-compose.yml`, commented out, so you turn on only what you use. **HTTPS is now off in a newly downloaded compose file**; the one you already have keeps working as it is
