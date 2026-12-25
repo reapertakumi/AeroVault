@@ -1,0 +1,83 @@
+name: release-files
+
+# Adds the Docker image (as a file for "docker load") and docker-compose.yml to
+# a GitHub release, next to the Android app from android.yml.
+#   after the build of a v1.2.3 tag  -> that release
+#   by hand, or when this file changes on main -> the tag given, else the newest release
+#   when this file changes on another branch   -> only a try, nothing is uploaded
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release, like v1.2.3 (empty: the newest)"
+        required: false
+  push:
+    branches: ["**"]
+    paths: [".github/workflows/release-files.yml"]
+
+concurrency:
+  group: release-files-${{ github.event.workflow_run.head_branch || github.ref }}
+
+jobs:
+  files:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Which release
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+        run: |
+          [ -n "$TAG" ] || TAG="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "not a version tag, nothing to do"; exit 0
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VER=${TAG#v}" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+        if: env.TAG
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Save the image
+        if: env.TAG
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull --quiet --platform linux/arm64 "$IMAGE:$VER"
+          # both names, so docker-compose.yml finds it after "docker load"
+          docker tag "$IMAGE:$VER" "$IMAGE:latest"
+          mkdir out
+          docker save "$IMAGE:$VER" "$IMAGE:latest" | gzip -9 > "out/aerovault-$VER-docker-arm64.tar.gz"
+          cp docker-compose.yml out/
+          # the file must bring the image back
+          docker rmi --force "$IMAGE:$VER" "$IMAGE:latest" >/dev/null
+          docker load --input "out/aerovault-$VER-docker-arm64.tar.gz"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:latest")" = linux/arm64
+          ls -lh out
+
+      - name: Add to the release
+        if: env.TAG && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+        run: |
+          # android.yml makes the release and writes its notes: let it finish
+          for _ in $(seq 60); do
+            gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx AeroVault.apk && break
+            sleep 15
+          done
+          gh release upload "$TAG" out/* --clobber
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if ! grep -q "docker load" notes.md; then
+            cat >> notes.md <<NOTES
+          - **Pi without a registry**: download \`aerovault-$VER-docker-arm64.tar.gz\` and \`docker-compose.yml\` below into the same folder, then \`docker load -i aerovault-$VER-docker-arm64.tar.gz && docker compose up -d\`
+          NOTES
+            gh release edit "$TAG" --notes-file notes.md
+          fi
