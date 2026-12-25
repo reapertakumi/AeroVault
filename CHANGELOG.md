@@ -8,6 +8,7 @@ The Pi image is `ghcr.io/reapertakumi/aerovault:<version>` (and `:latest`), the 
 
 ### Pi server and web app
 - **SFTP**, so Samsung's My Files can add AeroVault under *Network storage*. Same accounts, trash, versions and ransomware guard as WebDAV. Off until you turn it on: see [the guide](docs/guide.md#sftp-samsung-my-files)
+- Docker: HTTPS and SFTP are in `docker-compose.yml`, commented out, so you turn on only what you use. **HTTPS is now off in a newly downloaded compose file**; the one you already have keeps working as it is
 - **Live demo**: try the web app in your browser at [reapertakumi.github.io/AeroVault](https://reapertakumi.github.io/AeroVault/), with made-up files. New README with screenshots; the details are in [docs/guide.md](docs/guide.md)
 - **New look**: a midnight theme with a picture at the top of every page (yours, or the mountain that comes with it), folders as slim cards that say how many items they hold, and one set of line icons. Hide the picture in Settings → Appearance
 - **iPhone videos play in every browser**: when a browser can't show HEVC (H.265), AeroVault makes a copy that it can, once, and keeps your original as it is. Previews of videos are made by the Pi now

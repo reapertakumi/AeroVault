@@ -415,7 +415,7 @@
               <p class="note">Other apps with SFTP work the same way. Don't open this port on your router.</p>
             </div>
             <div id="sftp-off">
-              <p class="muted small">My Files can't use WebDAV, but it can use SFTP, which is off by default. To turn it on, add these to <code>docker-compose.yml</code>, under <code>ports</code> and <code>environment</code>, and run <code>docker compose up -d</code>. The steps for your phone then show here when you open AeroVault at its home address.</p>
+              <p class="muted small">My Files can't use WebDAV, but it can use SFTP, which is off by default. To turn it on, uncomment (or add) these in <code>docker-compose.yml</code>, under <code>ports</code> and <code>environment</code>, and run <code>docker compose up -d</code>. The steps for your phone then show here when you open AeroVault at its home address.</p>
               <pre class="code">- "2022:2022"
 AV_SFTP_ADDR: ":2022"</pre>
             </div>
@@ -515,7 +515,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
               <li>Recommended: <b>Zero Trust → Access → Applications</b>, add one for that hostname so only your email addresses get to the sign-in page.</li>
             </ol>
           </details>
-          <p class="muted small rc-never"><svg class="ic"><use href="/assets/icons.svg#i-triangle-alert"/></svg>Don't forward ports 8080 or 9999 on your router: that puts the Pi in front of every scanner on the internet.</p>
+          <p class="muted small rc-never"><svg class="ic"><use href="/assets/icons.svg#i-triangle-alert"/></svg>Don't forward ports 8080, 9999 or 2022 on your router: that puts the Pi in front of every scanner on the internet.</p>
         </div>
         </div>
         <div id="server-look" class="panel hidden">
