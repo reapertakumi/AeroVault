@@ -202,6 +202,12 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 // account password while 2-step login is off.
 // A wrong password is recorded in the user's sign-in history.
 func (s *Store) AuthenticateBasic(username, password string, c Client) (*User, error) {
+	return s.AuthenticateApp(username, password, c, "webdav")
+}
+
+// AuthenticateApp is AuthenticateBasic for another protocol: method is what
+// the sign-in history calls it. With "" nothing is recorded.
+func (s *Store) AuthenticateApp(username, password string, c Client, method string) (*User, error) {
 	key := sha256.Sum256([]byte(strings.ToLower(username) + "\x00" + password))
 	s.basicMu.Lock()
 	e, ok := s.basicCache[key]
@@ -213,8 +219,8 @@ func (s *Store) AuthenticateBasic(username, password string, c Client) (*User, e
 	}
 	u, err := s.authenticateApp(username, password, c.IP)
 	if err != nil {
-		if errors.Is(err, ErrInvalidLogin) {
-			s.RecordLogin(s.UserID(username), c, "webdav", false, "wrong password")
+		if method != "" && errors.Is(err, ErrInvalidLogin) {
+			s.RecordLogin(s.UserID(username), c, method, false, "wrong password")
 		}
 		return nil, err
 	}

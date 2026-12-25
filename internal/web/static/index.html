@@ -405,6 +405,22 @@
             </ol>
           </div>
           <div class="card">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-smartphone"/></svg>Samsung My Files (SFTP)</h3>
+            <div id="sftp-on" class="hidden">
+              <ol>
+                <li>In <b>My Files</b> open <b>Network storage</b>, tap <b>Add</b> and choose <b>SFTP server</b>.</li>
+                <li>Address <code id="sftp-host"></code>, port <code id="sftp-port"></code>.</li>
+                <li>Username <code id="sftp-user"></code> and your password or an app password.<span id="sftp-2fa" class="hidden"> 2-step login is on, so it has to be an app password.</span></li>
+              </ol>
+              <p class="note">Other apps with SFTP work the same way. Don't open this port on your router.</p>
+            </div>
+            <div id="sftp-off">
+              <p class="muted small">My Files can't use WebDAV, but it can use SFTP, which is off by default. To turn it on, add these to <code>docker-compose.yml</code>, under <code>ports</code> and <code>environment</code>, and run <code>docker compose up -d</code>. The steps for your phone then show here when you open AeroVault at its home address.</p>
+              <pre class="code">- "2022:2022"
+AV_SFTP_ADDR: ":2022"</pre>
+            </div>
+          </div>
+          <div class="card">
             <h3><svg class="ic"><use href="/assets/icons.svg#i-terminal"/></svg>Linux &amp; rclone</h3>
             <p class="muted small">GNOME Files / Dolphin: <b>Other Locations</b> → enter the address with <code>davs://</code> or <code>dav://</code>.</p>
             <pre class="code" id="dav-rclone"></pre>
@@ -614,7 +630,7 @@ docker compose logs tailscale</pre>and open the sign-in link it prints (or put <
           </div>
           <div class="card">
           <div class="card-head"><h3><svg class="ic"><use href="/assets/icons.svg#i-key-round"/></svg>App passwords</h3></div>
-          <p class="muted small" id="sec-apps-text">For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
+          <p class="muted small" id="sec-apps-text">For WebDAV and SFTP: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.</p>
           <div id="sec-apps"></div>
           <div class="btnrow"><button type="button" class="btn small" id="sec-app-new"><svg class="ic"><use href="/assets/icons.svg#i-plus"/></svg>Create app password</button></div>
           </div>

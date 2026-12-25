@@ -2964,6 +2964,12 @@
     $('dav-https-url').textContent = httpsURL;
     $('dav-https-copy').onclick = () => copy(httpsURL);
     $('dav-cert-help').classList.toggle('hidden', !meInfo.httpsSelfSigned);
+    $('sftp-on').classList.toggle('hidden', !meInfo.sftpPort);
+    $('sftp-off').classList.toggle('hidden', !!meInfo.sftpPort);
+    $('sftp-host').textContent = location.hostname;
+    $('sftp-port').textContent = meInfo.sftpPort || '';
+    $('sftp-user').textContent = me ? me.username : '';
+    $('sftp-2fa').classList.toggle('hidden', !(me && me.twoFactor));
     const rc = `rclone config create aerovault webdav url=${url} vendor=other user=${me ? me.username : 'USER'} pass=$(rclone obscure 'YOUR-PASSWORD')`;
     $('dav-rclone').textContent = rc + '\n\nrclone ls aerovault:';
     $('dav-copy').onclick = () => copy(url);
@@ -4402,8 +4408,8 @@
     $('sec-2fa').replaceChildren(icon(s.twoFactor ? 'x' : 'shield-check'), s.twoFactor ? 'Turn off' : 'Turn on');
     $('sec-2fa').className = 'btn small ' + (s.twoFactor ? 'danger' : 'primary');
     $('sec-recovery').classList.toggle('hidden', !s.twoFactor);
-    $('sec-apps-text').textContent = 'For WebDAV: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.' +
-      (s.twoFactor ? ' With 2-step login on, WebDAV only takes app passwords.' : '');
+    $('sec-apps-text').textContent = 'For WebDAV and SFTP: Windows, Finder, phone apps, rclone. Give each app its own password, so you can take one back without changing yours.' +
+      (s.twoFactor ? ' With 2-step login on, WebDAV and SFTP only take app passwords.' : '');
     $('sec-apps').replaceChildren(...s.appPasswords.map((a) => el('div', { class: 'app-pw' }, icon('key-round'),
       el('div', { class: 'grow' }, el('div', {}, a.name), el('div', { class: 'muted small' }, 'Created ' + fmtDate(a.createdAt) + ' · ' + (a.lastUsed ? 'last used ' + fmtDate(a.lastUsed) : 'never used'))),
       el('button', { type: 'button', class: 'icon-btn danger', title: 'Delete', onclick: () => deleteAppPassword(a) }, icon('trash-2')))));
@@ -4430,7 +4436,7 @@
     }
     openSettings();
   };
-  const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)', passkey: ' (passkey)' };
+  const METHOD = { web: '', '2fa': ' (2-step code)', webdav: ' (WebDAV)', sftp: ' (SFTP)', passkey: ' (passkey)' };
   async function showHistory() {
     let s;
     try { s = await api('GET', '/api/me/security'); } catch (e) { return toast(e.message, true); }
@@ -4519,7 +4525,7 @@
     openSettings();
   };
   async function deleteAppPassword(a) {
-    const v = await modal({ title: 'Delete app password?', text: `${a.name} will be signed out of WebDAV.`, ok: 'Delete', danger: true });
+    const v = await modal({ title: 'Delete app password?', text: `${a.name} will be signed out of WebDAV and SFTP.`, ok: 'Delete', danger: true });
     if (v) {
       try { await api('DELETE', '/api/me/app-passwords/' + a.id); toast('Deleted'); } catch (e) { toast(e.message, true); }
     }
@@ -4719,7 +4725,7 @@
   };
   function drawGuard(g) {
     $('gd-on').checked = g.enabled;
-    $('gd-text').textContent = `If one WebDAV device or app deletes or overwrites ${g.threshold} files within ${g.minutes} minutes, AeroVault stops it from changing anything else, keeps the old copies in the trash and versions, and alerts you. The website and the phone app are never stopped.`;
+    $('gd-text').textContent = `If one WebDAV or SFTP device or app deletes or overwrites ${g.threshold} files within ${g.minutes} minutes, AeroVault stops it from changing anything else, keeps the old copies in the trash and versions, and alerts you. The website and the phone app are never stopped.`;
     $('gd-blocks').replaceChildren(...(g.blocks.length ? [
       el('div', { class: 'gd-warn' }, icon('shield-alert'), el('div', { class: 'grow' },
         el('b', {}, 'Stopped: '), g.blocks.map((b) => `${b.client} (${b.ip}) at ${new Date(b.at).toLocaleString()}`).join(', '),

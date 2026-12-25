@@ -69,6 +69,7 @@ type Server struct {
 	Video    *video.Service // nil or without ffmpeg: videos are left as they are
 	Sorter   *sorter        // made by Handler when Rules is set
 
+	sftpOn   bool   // the SFTP server is listening
 	certPath string // self-signed or own HTTPS certificate, "" when HTTPS is off
 }
 
@@ -471,6 +472,23 @@ func (s *Server) Serve(ctx context.Context) error {
 		s.certPath = certFile
 	}
 	handler := s.Handler()
+	if s.Cfg.SFTPAddr != "" && s.Cfg.SFTPAddr != "off" {
+		if ln, err := net.Listen("tcp", s.Cfg.SFTPAddr); err != nil {
+			log.Printf("SFTP is off: %v", err) // the website works without it
+		} else {
+			s.sftpOn = true
+			stopped := make(chan struct{})
+			sctx, cancel := context.WithCancel(ctx)
+			defer func() { cancel(); <-stopped }()
+			go func() {
+				defer close(stopped)
+				log.Printf("AeroVault SFTP listening on %s", s.Cfg.SFTPAddr)
+				if err := s.sftpServer().Serve(sctx, ln); err != nil {
+					log.Printf("SFTP stopped: %v", err)
+				}
+			}()
+		}
+	}
 	mk := func(addr string, h http.Handler) *http.Server {
 		return &http.Server{
 			Addr:              addr,

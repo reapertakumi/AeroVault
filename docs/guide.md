@@ -39,11 +39,13 @@ docker compose pull && docker compose up -d
 | `AV_TLS_HOSTS` | | Extra names and IPs for the self-signed certificate, comma-separated (e.g. `raspberrypi.local,192.168.1.50`) |
 | `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
 | `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
+| `AV_SFTP_ADDR` | `off` | [SFTP](#sftp-samsung-my-files) listen address, such as `:2022` |
+| `AV_SFTP_PORT` | port of `AV_SFTP_ADDR` | SFTP port people use, if Docker maps it to another one |
 | `AV_VIDEO_CPU` | `80` | Most CPU for converting videos, in % of one core (`0`: no limit) |
 | `AV_UPDATE_CHECK` | `true` | Ask GitHub twice a day whether a newer image is out (only the public API is contacted, nothing about your server is sent) |
 | `AV_UPDATE_REPO` | `reapertakumi/aerovault` | Repository the images are built from, if you build your own |
 
-Never forward ports 8080/9999 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
+Never forward ports 8080/9999/2022 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
 
 ### CLI
 
@@ -123,7 +125,26 @@ URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your
 - **macOS Finder:** Go → Connect to Server → the URL
 - **Windows drive (easiest):** under Server → Connect apps pick a letter and a connection (automatic, HTTPS or HTTP), download the set-up file and double-click it. It mounts AeroVault with rclone, and starts it again if it stops. If the drive no longer connects, download the file again and run it; it replaces the old drive. Its log is `%LOCALAPPDATA%\AeroVault\drive.log`
 - **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate under Server → Connect apps (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
-- **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
+- **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle). Samsung's My Files has no WebDAV: use [SFTP](#sftp-samsung-my-files)
+
+## SFTP (Samsung My Files)
+
+For apps that can't use WebDAV. It is off until you turn it on in `docker-compose.yml`:
+
+```yaml
+    ports:
+      - "2022:2022"
+    environment:
+      AV_SFTP_ADDR: ":2022"
+```
+
+Run `docker compose up -d`, then in **My Files → Network storage → Add → SFTP server** enter the Pi's address, port `2022`, your username and your password or an app password (only app passwords once 2-step login is on). Server → Connect apps shows the same details.
+
+- It follows the rules of WebDAV: deleted files go to the trash, replaced files are kept as versions, and storage limits, the activity log and the ransomware guard apply. An upload that is cut off leaves nothing behind.
+- Apps delete a folder file by file, so its files show up one by one in the trash. Deleting a folder with 300 or more files this way trips the ransomware guard; delete such folders in the web app.
+- There is no shell, only files. Its keys are made on first start in `./data/ssh/`; their fingerprints are in the log (`docker compose logs aerovault`). If you delete that folder, apps warn that the server has changed.
+- Changing your password or deleting the app password ends open connections within a minute.
+- Never open port 2022 on your router. The Tailscale and Cloudflare set-ups in the compose file only carry HTTPS, so SFTP works at home only.
 
 ## HTTPS
 

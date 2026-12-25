@@ -160,6 +160,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if n := s.Store.FailedSinceLastLogin(u.ID); n > 0 {
 		out["failedLogins"] = n // failed sign-ins while you were away
 	}
+	if s.sftpOn && !s.viaProxy(r) {
+		out["sftpPort"] = s.Cfg.SFTPPublicPort
+	}
 	if s.certPath != "" && !s.viaProxy(r) {
 		// behind Tailscale/Cloudflare the address in the browser already is the right one
 		out["httpsPort"] = s.Cfg.HTTPSPublicPort
