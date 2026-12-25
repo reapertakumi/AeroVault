@@ -28,6 +28,10 @@ type Config struct {
 	TLSHosts        []string // extra names/IPs for the self-signed certificate
 	HTTPSRedirect   bool     // send plain-HTTP visitors to HTTPS
 
+	// SFTP, for apps without WebDAV such as Samsung's My Files.
+	SFTPAddr       string // e.g. ":2022", or "off"
+	SFTPPublicPort string // port people reach SFTP on, if Docker maps it elsewhere
+
 	UpdateCheck bool   // ask GitHub twice a day whether a newer image is out
 	UpdateRepo  string // owner/name of the repository images are built from
 }
@@ -50,6 +54,9 @@ func Load() (Config, error) {
 		TLSKey:          env("AV_TLS_KEY", ""),
 		HTTPSRedirect:   envBool("AV_HTTPS_REDIRECT", false),
 
+		SFTPAddr:       strings.ToLower(env("AV_SFTP_ADDR", "off")),
+		SFTPPublicPort: env("AV_SFTP_PORT", ""),
+
 		UpdateCheck: envBool("AV_UPDATE_CHECK", true),
 		UpdateRepo:  env("AV_UPDATE_REPO", "reapertakumi/aerovault"),
 	}
@@ -69,6 +76,11 @@ func Load() (Config, error) {
 	if c.HTTPSPublicPort == "" && c.HTTPSAddr != "off" {
 		if i := strings.LastIndex(c.HTTPSAddr, ":"); i >= 0 {
 			c.HTTPSPublicPort = c.HTTPSAddr[i+1:]
+		}
+	}
+	if c.SFTPPublicPort == "" && c.SFTPAddr != "off" {
+		if i := strings.LastIndex(c.SFTPAddr, ":"); i >= 0 {
+			c.SFTPPublicPort = c.SFTPAddr[i+1:]
 		}
 	}
 	if c.BackupKeep < 1 {

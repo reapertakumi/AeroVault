@@ -57,6 +57,8 @@ docker compose pull && docker compose up -d
 
 Open `http://<pi-ip>:8080` and create your admin account. That's it.
 
+**HTTPS** and **SFTP** (for Samsung's My Files) are in `docker-compose.yml` too, commented out. Uncomment the port and the lines under `environment` for the one you want, then run `docker compose up -d`.
+
 **Update** to the newest version, in the same folder:
 
 ```bash
@@ -64,7 +66,7 @@ docker compose pull && docker compose up -d
 ```
 
 > [!IMPORTANT]
-> Don't open ports 8080 or 9999 on your router. To use AeroVault away from home, turn on [Tailscale or Cloudflare Tunnel](docs/guide.md#access-from-outside): both are ready in the compose file.
+> Don't open ports 8080, 9999 or 2022 on your router. To use AeroVault away from home, turn on [Tailscale or Cloudflare Tunnel](docs/guide.md#access-from-outside): both are ready in the compose file.
 
 ## Android app
 

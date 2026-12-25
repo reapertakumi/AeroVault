@@ -13,13 +13,19 @@ mkdir -p data backups && sudo chown -R 1000:1000 data backups
 docker compose pull && docker compose up -d
 ```
 
-Open `http://<pi-ip>:8080` (or `https://<pi-ip>:9999`). The first visit asks you to create the admin account.
+Open `http://<pi-ip>:8080`. The first visit asks you to create the admin account.
 
 Update to the newest build:
 
 ```bash
 docker compose pull && docker compose up -d
 ```
+
+### Turn on HTTPS or SFTP
+
+Both are in `docker-compose.yml`, commented out. Remove the `# ` in front of the port (`9999` for [HTTPS](#https), `2022` for [SFTP](#sftp-samsung-my-files)) and of its lines under `environment`, then run `docker compose up -d`.
+
+**Firewall (UFW):** ports that Docker publishes don't need a UFW rule, because Docker adds its own firewall rules that come before UFW's. It also means UFW doesn't block them: to close a port, comment it out in the compose file. You only need `sudo ufw allow 2022/tcp` (or 8080, 9999) if you use `network_mode: host` or rootless Docker, or run AeroVault without Docker.
 
 ### Settings (environment)
 
@@ -33,17 +39,19 @@ docker compose pull && docker compose up -d
 | `AV_SECURE_COOKIE` | `false` | Force the `Secure` cookie flag (use with HTTPS) |
 | `AV_TRUST_PROXY` | `false` (`true` in docker-compose.yml) | Trust `X-Forwarded-For/Proto/Host` and `Cf-Connecting-Ip` from a reverse proxy. Only believed when the proxy connects from this machine or the local network, so nobody on the internet can fake them |
 | `AV_MAX_CHUNK_MB` | `64` | Max size of one upload chunk request |
-| `AV_HTTPS_ADDR` | `:9999` | HTTPS listen address, or `off` |
+| `AV_HTTPS_ADDR` | `:9999` (`off` in docker-compose.yml) | HTTPS listen address, or `off` |
 | `AV_HTTPS_PORT` | port of `AV_HTTPS_ADDR` | HTTPS port people use, if Docker maps it to another one |
 | `AV_HTTP_PORT` | port of `AV_ADDR` | HTTP port people use, if Docker maps it to another one |
 | `AV_TLS_HOSTS` | | Extra names and IPs for the self-signed certificate, comma-separated (e.g. `raspberrypi.local,192.168.1.50`) |
 | `AV_TLS_CERT`, `AV_TLS_KEY` | | Use your own certificate and key (PEM files) instead of the self-signed one |
 | `AV_HTTPS_REDIRECT` | `false` | Redirect every `http://` request to HTTPS |
+| `AV_SFTP_ADDR` | `off` | [SFTP](#sftp-samsung-my-files) listen address, such as `:2022` |
+| `AV_SFTP_PORT` | port of `AV_SFTP_ADDR` | SFTP port people use, if Docker maps it to another one |
 | `AV_VIDEO_CPU` | `80` | Most CPU for converting videos, in % of one core (`0`: no limit) |
 | `AV_UPDATE_CHECK` | `true` | Ask GitHub twice a day whether a newer image is out (only the public API is contacted, nothing about your server is sent) |
 | `AV_UPDATE_REPO` | `reapertakumi/aerovault` | Repository the images are built from, if you build your own |
 
-Never forward ports 8080/9999 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
+Never forward ports 8080/9999/2022 on your router. To reach AeroVault from outside, see [Access from outside](#access-from-outside).
 
 ### CLI
 
@@ -117,17 +125,36 @@ Numbered versions are on the [Releases](https://github.com/reapertakumi/AeroVaul
 
 ## WebDAV
 
-URL: `http://<pi-ip>:8080/dav/` or `https://<pi-ip>:9999/dav/`. Log in with your username and your password or an app password (only app passwords once 2-step login is on). Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
+URL: `http://<pi-ip>:8080/dav/`, or `https://<pi-ip>:9999/dav/` with [HTTPS](#https) on. Log in with your username and your password or an app password (only app passwords once 2-step login is on). Files deleted over WebDAV go to the trash too (except macOS `._*`/`.DS_Store` and Office `~$` lock files).
 
 - **rclone:** `rclone config` → type `webdav`, vendor `other`, url as above
 - **macOS Finder:** Go → Connect to Server → the URL
 - **Windows drive (easiest):** under Server → Connect apps pick a letter and a connection (automatic, HTTPS or HTTP), download the set-up file and double-click it. It mounts AeroVault with rclone, and starts it again if it stops. If the drive no longer connects, download the file again and run it; it replaces the old drive. Its log is `%LOCALAPPDATA%\AeroVault\drive.log`
-- **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**. Download the certificate under Server → Connect apps (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
-- **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle)
+- **Windows Explorer:** Windows only sends passwords to WebDAV over **HTTPS**, so [turn it on](#turn-on-https-or-sftp) first. Download the certificate under Server → Connect apps (or from `/api/tls/cert`), open it → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*, then "Map network drive" → `https://<pi-ip>:9999/dav/`. Put the address you use in `AV_TLS_HOSTS` first, so the certificate matches it. (Over plain http you would have to set `BasicAuthLevel` to `2` under `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`.)
+- **Android/iOS:** any WebDAV client (e.g. Solid Explorer, Documents by Readdle). Samsung's My Files has no WebDAV: use [SFTP](#sftp-samsung-my-files)
+
+## SFTP (Samsung My Files)
+
+For apps that can't use WebDAV. It is off until you uncomment these two lines in `docker-compose.yml`:
+
+```yaml
+    ports:
+      - "2022:2022"
+    environment:
+      AV_SFTP_ADDR: ":2022"
+```
+
+Run `docker compose up -d`, then in **My Files → Network storage → Add → SFTP server** enter the Pi's address, port `2022`, your username and your password or an app password (only app passwords once 2-step login is on). Server → Connect apps shows the same details.
+
+- It follows the rules of WebDAV: deleted files go to the trash, replaced files are kept as versions, and storage limits, the activity log and the ransomware guard apply. An upload that is cut off leaves nothing behind.
+- Apps delete a folder file by file, so its files show up one by one in the trash. Deleting a folder with 300 or more files this way trips the ransomware guard; delete such folders in the web app.
+- There is no shell, only files. Its keys are made on first start in `./data/ssh/`; their fingerprints are in the log (`docker compose logs aerovault`). If you delete that folder, apps warn that the server has changed.
+- Changing your password or deleting the app password ends open connections within a minute.
+- Never open port 2022 on your router. The Tailscale and Cloudflare set-ups in the compose file only carry HTTPS, so SFTP works at home only.
 
 ## HTTPS
 
-AeroVault serves HTTPS on port 9999 next to HTTP on 8080. Opening `http://` on port 9999 redirects to `https://` on the same port. On first start it makes a self-signed certificate in `./data/tls/` (valid 2 years, renewed automatically a month before it runs out, and remade when `AV_TLS_HOSTS` changes). Browsers warn about it until you trust it; the WebDAV page has the download and steps for Windows, macOS, iPhone and Android. If you already have a reverse proxy with a real certificate, set `AV_HTTPS_ADDR=off`.
+HTTPS is off in the compose file: [uncomment it](#turn-on-https-or-sftp) to turn it on. AeroVault then serves HTTPS on port 9999 next to HTTP on 8080. Opening `http://` on port 9999 redirects to `https://` on the same port. On first start it makes a self-signed certificate in `./data/tls/` (valid 2 years, renewed automatically a month before it runs out, and remade when `AV_TLS_HOSTS` changes). Browsers warn about it until you trust it; the WebDAV page has the download and steps for Windows, macOS, iPhone and Android. If you already have a reverse proxy with a real certificate, set `AV_HTTPS_ADDR=off`.
 
 ## Trash
 

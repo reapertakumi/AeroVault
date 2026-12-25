@@ -7,7 +7,9 @@ services:
     user: "1000:1000"             # must own ./data and ./backups (default Pi user is 1000)
     ports:
       - "8080:8080"
-      - "9999:9999"               # HTTPS (self-signed unless you give it a certificate)
+      # Optional: uncomment the port here and its lines under "environment", then run: docker compose up -d
+      # - "9999:9999"             # HTTPS (self-signed unless you give it a certificate)
+      # - "2022:2022"             # SFTP, for apps without WebDAV such as Samsung's My Files
     volumes:
       - ./data:/data              # database + your files
       - ./backups:/backups        # snapshots (point this at a USB drive if you like)
@@ -15,12 +17,19 @@ services:
       TZ: Europe/Rome             # used for the backup schedule
       AV_BACKUP_TIME: "03:00"     # daily snapshot time, or "off"
       AV_BACKUP_KEEP: "7"         # snapshots to keep
-      AV_TLS_HOSTS: "raspberrypi.local,192.168.1.50"  # names/IPs you open AeroVault with, put in the HTTPS certificate
-      AV_HTTPS_REDIRECT: "false"  # "true" sends every http:// visit to https://
       AV_SECURE_COOKIE: "false"   # set "true" when served over HTTPS
       AV_TRUST_PROXY: "true"      # believe X-Forwarded-* from proxies on this machine/LAN (Tailscale, Cloudflare Tunnel, Caddy)
       AV_VIDEO_CPU: "80"          # most CPU for converting videos, in % of one core: "150" is faster, "0" is no limit
       GOMEMLIMIT: 200MiB          # Go GC target, below mem_limit
+
+      # HTTPS: uncomment these and port 9999 above
+      <<: { AV_HTTPS_ADDR: "off" }  # leave this line: it keeps HTTPS off until the next one is uncommented
+      # AV_HTTPS_ADDR: ":9999"
+      # AV_TLS_HOSTS: "raspberrypi.local,192.168.1.50"  # names/IPs you open AeroVault with, put in the certificate
+      # AV_HTTPS_REDIRECT: "false"  # "true" sends every http:// visit to https://
+
+      # SFTP: uncomment this and port 2022 above. Never open the port on your router
+      # AV_SFTP_ADDR: ":2022"
     mem_limit: 1g                 # the most it may use; 256m is enough without captions on 4K videos, 512m with them
     cpus: 2.0
     logging:
